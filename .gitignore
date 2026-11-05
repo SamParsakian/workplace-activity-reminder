@@ -1,0 +1,41 @@
+# Private incoming screenshots
+_Screenshots/
+
+# Credentials and local settings
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.cer
+secrets.*
+secrets/
+credentials/
+*credentials*
+*secrets*
+*.local.json
+.vscode/
+.idea/
+
+# Power Platform CLI and tool caches
+.pac/
+bin/
+obj/
+
+# Local test outputs and logs
+TestResults/
+logs/
+tmp/
+temp/
+.tmp/
+*.log
+*.tmp
+*.bak
+
+# Office temporary files and system files
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store
+__pycache__/

@@ -1,0 +1,9 @@
+# Keep binary files byte for byte (no line ending changes)
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.zip binary
+*.msapp binary
