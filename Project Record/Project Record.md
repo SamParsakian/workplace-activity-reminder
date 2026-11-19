@@ -63,3 +63,111 @@ The app has a few parts that work together, as shown in Figure 1. This section f
 **IT puts the app on every PC.** An administrator runs one install script on each PC. It copies the program and sets up the start at sign-in, so every person who signs in to that PC can use the app.
 
 All parts meet on the Friskvård site, so the data there is built first.
+
+## 4. The Data: Four Places for the App on the Friskvård Site
+
+As explained in Section 3, all parts of the app read and save their data on the SharePoint site "Friskvård". This section shows the four places that hold this data. Figure 3 gives the big picture first: what each place holds, who fills it, and how they are linked.
+
+![The four places for the data on the Friskvård site and how they are linked](Screenshots/sharepoint-data-map.png)
+
+*Figure 3. The data of the app on the Friskvård site.*
+
+- **Movement GIFs** holds the eight animations, one file for each movement. A GIF is a small picture file that can move, like a short film without sound.
+- **Movements** is a list with one row for each movement: its name, the part of the body, the instructions and a link to its animation.
+- **Settings** is a list with one row for each person: the movements and times that person has chosen, and whether the reminder is on.
+- **History** is a list with one row for each answer, Done or Skip, given in the pop-up.
+
+Karin keeps the first two up to date, because she owns the content of the movement breaks. The other two are filled by the staff themselves, from the app and from the pop-up. They are empty at the start.
+
+All four can be found under **Site contents** in the menu of the site (Figure 4):
+
+1. **Site contents** in the left menu shows everything that is stored on the site.
+2. The four new places. The column **Items** shows how many rows or files each one holds: 8 animations, 8 movements, and no settings or answers yet.
+
+![Site contents of Friskvård with the four places for the app](Screenshots/sharepoint-site-contents.png)
+
+*Figure 4. The four places for the app under Site contents.*
+
+### 4.1 The Movements and Their Animations
+
+The movements on Karin's poster ([Figure 2](Screenshots/sharepoint-poster-eight-movements.png)) are now stored as data that the app can use.
+
+**The animations are kept in a picture library.** A library in SharePoint stores files, the same way as a folder. A picture library is a library made for images: it shows each file as a small picture. The library "Movement GIFs" holds the eight GIF files (Figure 5):
+
+1. **Movement GIFs** in the left menu.
+2. The view **Thumbnails**, which shows a small picture of each file.
+3. The eight animations. Each file name is the movement name without Swedish letters, for example `nackrullning.gif` for "Nackrullning".
+
+![The picture library Movement GIFs with the eight animations](Screenshots/sharepoint-movement-gifs-library.png)
+
+*Figure 5. The eight animations in the picture library "Movement GIFs".*
+
+**The movements are kept in a list.** The list "Movements" has one row for each movement, in the same order as on the poster (Figure 6):
+
+1. **Movements** in the left menu.
+2. **Title** is the name of the movement, and **BodyArea** is the part of the body it helps, for example Nacke (neck) or Rygg (back). BodyArea is a choice column: the value is picked from a fixed list, so the same body part is always written the same way. This makes it possible to filter the movements by body part in the app.
+3. **Instructions** is the same short text as on the poster.
+4. **GIF** is a link to the animation in the picture library. A click on it opens the animation.
+
+![The list Movements with the eight movements](Screenshots/sharepoint-movements-list.png)
+
+*Figure 6. The eight movements in the list "Movements".*
+
+**How to see the columns of a list.** Every list has a settings page that shows its columns and their types. It is opened from the list itself (Figure 7):
+
+1. Open the list, here **Movements**.
+2. Click the **gear icon** at the top right.
+3. Click **List settings**.
+
+![How to open the settings page of a list](Screenshots/sharepoint-open-list-settings.png)
+
+*Figure 7. Opening List settings from the list "Movements".*
+
+The settings page of "Movements" shows the columns of the list (Figure 8):
+
+1. The page title shows which list the settings belong to.
+2. The four columns and their types. A tick under **Required** means that a row cannot be saved without a value. Only GIF may be empty, for example while Karin is still making a new animation. The columns below them, such as Created and Modified By, are added by SharePoint to every list automatically.
+
+![The columns of the list Movements](Screenshots/sharepoint-movements-list-settings.png)
+
+*Figure 8. The columns of the list "Movements".*
+
+### 4.2 The Settings: One Row for Each Person
+
+The list "Settings" holds the choices of each person. When Elin saves her choices in the app, the app creates her row here, and later changes the same row. The list is empty until the first person uses the app.
+
+The settings page shows the columns (Figure 9):
+
+1. The name of the list, **Settings**.
+2. The five columns:
+   - **UserEmail** (text, required) is the e-mail address of the person the row belongs to, for example Elin's. The app uses it to find "my own row".
+   - **Movements** (lookup) holds the movements the person has chosen. A lookup column takes its values from another list, here from the list "Movements". The person can choose more than one. Because it points to the list, a new movement that Karin adds can be chosen at once.
+   - **Times** (choice) holds the times of the breaks. The choices go from 00:00 to 23:30 in steps of 30 minutes, so the night shift can also choose times. More than one time can be chosen.
+   - **Days** (choice) holds the weekdays when the reminder is used, Mån (Monday) to Sön (Sunday).
+   - **Active** (Yes/No) says whether the reminder is on. It is No at the start, so nobody gets a reminder before they have chosen to use the app.
+
+![The columns of the list Settings](Screenshots/sharepoint-settings-list-settings.png)
+
+*Figure 9. The columns of the list "Settings".*
+
+### 4.3 The History: One Row for Each Answer
+
+The list "History" holds the answers. Each time a reminder appears and the person clicks Done or Skip, the pop-up adds one row. The app shows these rows in "My week", and the weekly summary counts them.
+
+The settings page shows the columns (Figure 10):
+
+1. The page title, **History**.
+2. The five columns:
+   - **Movement** (text, required) is the name of the movement that was shown.
+   - **ReminderTime** (date and time) is the time the reminder was planned for, for example 14:00.
+   - **Answer** (choice, required) is Klar (done) or Hoppade över (skipped).
+   - **AnsweredAt** (date and time) is when the person clicked. Together with ReminderTime, it shows if the answer came at once or much later.
+   - **Computer** (text) is the name of the PC where the reminder appeared. This helps IT when a reminder is missed on one PC.
+
+   The automatic column **Created By** shows who the answer belongs to, so the list needs no extra column for the person.
+
+![The columns of the list History](Screenshots/sharepoint-history-list-settings.png)
+
+*Figure 10. The columns of the list "History".*
+
+The Friskvård site now holds everything the app needs: the eight movements with their animations, and two lists that are ready for the settings and answers of each person. Who may see which rows is not set yet. This becomes important as soon as the staff start to use the app.
