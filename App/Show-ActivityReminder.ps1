@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    Shows one movement break reminder: the animation, the instructions and two buttons.
+    Shows one movement break reminder: the animation, the instructions and the answer buttons.
 
 .DESCRIPTION
-    A small window appears on top of all other windows. It shows the movement as an
-    animated GIF, its name and its instructions. The person clicks "Klar" (done) or
-    "Hoppa över" (skip). The script returns the answer, so the script that started it
-    can save it in SharePoint.
+    A small window appears in front of all other windows. It shows the movement as an
+    animated GIF, its name and its instructions. The person clicks "Klar" (done),
+    "Hoppa över" (skip) or "Senare" (later). The script returns the answer, so the
+    script that started it can save it in SharePoint, or show the reminder again later.
 
     The window cannot be closed with the X button. The person must choose one answer,
     so every reminder gets exactly one answer.
@@ -38,11 +38,11 @@ $font  = 'Segoe UI'
 # --- The window ---------------------------------------------------------------
 $form = New-Object System.Windows.Forms.Form
 $form.Text            = 'Dags för en rörelsepaus'      # "Time for a movement break"
-$form.ClientSize      = New-Object System.Drawing.Size(420, 470)
+$form.ClientSize      = New-Object System.Drawing.Size(420, 530)
 $form.StartPosition   = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.ControlBox      = $false      # no X, minimize or maximize: the person must answer
-$form.TopMost         = $true       # stays on top of other windows
+$form.TopMost         = $true       # opens in front of other windows (turned off below)
 $form.ShowInTaskbar   = $true
 $form.BackColor       = [System.Drawing.Color]::White
 
@@ -74,8 +74,9 @@ $text.Size      = New-Object System.Drawing.Size(360, 60)
 $text.TextAlign = 'TopCenter'
 $form.Controls.Add($text)
 
-# --- The two buttons ----------------------------------------------------------
-# Each button closes the window with its own result: OK = done, Ignore = skip.
+# --- The answer buttons -------------------------------------------------------
+# Each button closes the window with its own result: OK = done, Ignore = skip,
+# Retry = later.
 $done = New-Object System.Windows.Forms.Button
 $done.Text         = 'Klar'
 $done.Font         = New-Object System.Drawing.Font($font, 12, [System.Drawing.FontStyle]::Bold)
@@ -96,7 +97,25 @@ $skip.FlatStyle    = 'Flat'
 $skip.DialogResult = [System.Windows.Forms.DialogResult]::Ignore
 $form.Controls.Add($skip)
 
+$later = New-Object System.Windows.Forms.Button
+$later.Text         = 'Senare (om 10 minuter)'
+$later.Font         = New-Object System.Drawing.Font($font, 10)
+$later.Location     = New-Object System.Drawing.Point(40, 458)
+$later.Size         = New-Object System.Drawing.Size(340, 40)
+$later.FlatStyle    = 'Flat'
+$later.FlatAppearance.BorderSize = 0
+$later.ForeColor    = $blue
+$later.DialogResult = [System.Windows.Forms.DialogResult]::Retry
+$form.Controls.Add($later)
+
 $form.AcceptButton = $done          # Enter means "Klar"
+
+# The window opens in front, but does not stay in front. If something urgent happens,
+# for example in the emergency department, the person can work in another program first.
+$form.Add_Shown({
+    $form.Activate()
+    $form.TopMost = $false
+})
 
 # --- Show the window and wait for the answer ----------------------------------
 $result = $form.ShowDialog()
@@ -105,9 +124,20 @@ $answeredAt = Get-Date
 if ($picture.Image) { $picture.Image.Dispose() }
 $form.Dispose()
 
-# Return the answer with the same words as the choice column Answer in History.
+# Turn the result into an answer. Klar and Hoppade över are the same words as the
+# choice column Answer in History. Senare is not saved: the reminder comes back later.
+if ($result -eq [System.Windows.Forms.DialogResult]::OK) {
+    $answer = 'Klar'
+}
+elseif ($result -eq [System.Windows.Forms.DialogResult]::Retry) {
+    $answer = 'Senare'
+}
+else {
+    $answer = 'Hoppade över'
+}
+
 [pscustomobject]@{
     Movement   = $Movement
-    Answer     = if ($result -eq [System.Windows.Forms.DialogResult]::OK) { 'Klar' } else { 'Hoppade över' }
+    Answer     = $answer
     AnsweredAt = $answeredAt
 }
