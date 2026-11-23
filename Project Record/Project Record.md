@@ -171,3 +171,110 @@ The settings page shows the columns (Figure 10):
 *Figure 10. The columns of the list "History".*
 
 The Friskvård site now holds everything the app needs: the eight movements with their animations, and two lists that are ready for the settings and answers of each person. Who may see which rows is not set yet. This becomes important as soon as the staff start to use the app.
+
+## 5. Privacy: Each Person Sees Only Their Own Rows
+
+As said at the end of Section 4, it is not yet set who may see which rows. The settings and answers belong to each person: Elin's chosen times, or how often she skipped a break, are not something Jonas should see. This section shows how the Friskvård site is set so that the staff can use the app, but each person sees only their own rows.
+
+**Why the site itself must be protected.** The app uses each person's own sign-in when it reads and saves data. This means that whatever Elin may do in the app, she may also do directly on the site. Hiding something in the app is therefore not enough. The protection must be on the site and on the lists.
+
+Figure 11 gives the big picture: the staff group, the site owners, and what each of them may do in the four places from Section 4.
+
+![Who can see and change what on the Friskvård site](Screenshots/sharepoint-privacy-map.png)
+
+*Figure 11. Who can see and change what on the Friskvård site.*
+
+- **The staff** are collected in one group, "Rörelsepaus - användare" (Swedish for "Movement break - users"). IT creates the group.
+- **Movements and Movement GIFs** can be read by the group, but not changed. Only Karin changes the movements.
+- **Settings and History** can be filled by the group, but each person sees and changes only the rows they created.
+- **Karin and IT** own the site. Site owners always see and change everything, also all rows in Settings and History. That is why only the people responsible for the app are owners. The weekly summary that Karin reads shows no names.
+
+### 5.1 One Group for All Staff Who Use the App
+
+Permissions are given to a group, not to each person. When a new nurse starts to use the app, IT only adds her to the group, and she gets the right permissions everywhere at once. Nobody has to change the site.
+
+The group is a security group in Microsoft Entra, the place where the hospital's accounts and groups are managed. A security group is only used to give permissions. It has no mailbox and no team chat.
+
+The group and its members are seen in the Microsoft Entra admin center (Figure 12):
+
+1. **Groups** in the left menu, where the group is opened from the list of all groups.
+2. The name of the group, **Rörelsepaus - användare**, and the page **Members**.
+3. **Members** in the menu of the group.
+4. The three members: Elin Nyström, Jonas Berg and Sanna Holmgren.
+
+![The members of the group Rörelsepaus - användare in Microsoft Entra](Screenshots/entra-group-members.png)
+
+*Figure 12. The three members of the staff group in Microsoft Entra.*
+
+### 5.2 Read Access to the Site and the Movements
+
+The staff must be able to open the site, so that the app can read the movements and show the animations. A SharePoint site comes with three groups of its own:
+
+- **Friskvård Owners** have Full Control: they can change everything, also the permissions.
+- **Friskvård Members** have Edit: they can add and change content and lists.
+- **Friskvård Visitors** have Read: they can open and read everything, but change nothing.
+
+Read is exactly what the staff need on the site, so the staff group is put into Friskvård Visitors. Karin, as the site owner, sees this on the permissions page of the site, which is opened with the **gear icon** > **Site permissions** > **Advanced permissions settings** (Figure 13):
+
+1. The tab **PERMISSIONS** of the page.
+2. **Friskvård Visitors** with the permission level **Read**.
+3. A note from SharePoint that some content on the site has different permissions. These are the lists Settings and History, explained in Section 5.3.
+
+![The permissions of the Friskvård site](Screenshots/sharepoint-site-permissions.png)
+
+*Figure 13. The three groups of the site and their permission levels.*
+
+A click on **Friskvård Visitors** shows who is in it (Figure 14):
+
+1. **Friskvård Visitors**, the group that may read the site.
+2. The staff group **Rörelsepaus - användare** as its only member.
+
+![The staff group inside Friskvård Visitors](Screenshots/sharepoint-site-visitors-group.png)
+
+*Figure 14. The staff group is a member of Friskvård Visitors.*
+
+The list Movements and the library Movement GIFs have no permissions of their own. They inherit the permissions of the site, which means they use the same permissions as the site. So the staff can read the movements and the animations, but only Karin can change them.
+
+### 5.3 Own Rows in Settings and History
+
+Settings and History need two things that the rest of the site does not have:
+
+- **The staff must be able to add rows.** Read is not enough, because the app saves the settings and the pop-up saves the answers.
+- **Each person may only see their own rows.**
+
+**Where these settings are.** Both are set on the settings page of the list, which is opened from the list with the **gear icon** > **List settings**, the same way as in [Figure 7](Screenshots/sharepoint-open-list-settings.png) (Figure 15):
+
+1. The list **Settings** in the left menu.
+2. **Advanced settings**, where it is set which rows a person can see.
+3. **Permissions for this list**, where it is set who may use the list.
+
+![The settings page of the list Settings with the two links](Screenshots/sharepoint-settings-list-settings-links.png)
+
+*Figure 15. The two links on the settings page of the list "Settings".*
+
+**Who may use the list.** The list Settings does not inherit the permissions of the site. It has unique permissions: its own list of who may do what. The three site groups are kept as they are, and the staff group gets the level **Contribute**. Contribute means that a person can add, change and delete rows, but cannot change the list itself, such as its columns or its settings (Figure 16):
+
+1. **Delete unique permissions**. This button would make the list inherit the permissions of the site again. It is shown because the list has its own.
+2. The note **This list has unique permissions**.
+3. The staff group with **Contribute**. "Domain Group" means that the group comes from Microsoft Entra, not from the site.
+
+![The permissions of the list Settings](Screenshots/sharepoint-settings-list-permissions.png)
+
+*Figure 16. The list "Settings" has its own permissions, with Contribute for the staff group.*
+
+**Which rows each person may see.** Contribute alone would let Elin see Jonas's row. The item-level permissions on the page **Advanced settings** stop this. An item is one row of the list (Figure 17):
+
+1. The page **Advanced Settings** of the list Settings.
+2. The part **Item-level Permissions**.
+3. **Read access**: "Read items that were created by the user". A person sees only the rows they created.
+4. **Create and Edit access**: "Create items and edit items that were created by the user". A person can add new rows, but can change only their own.
+
+![The item-level permissions of the list Settings](Screenshots/sharepoint-settings-item-level.png)
+
+*Figure 17. Item-level permissions: each person reads and edits only their own rows.*
+
+The note on the left of Figure 17 says that some people can still read and edit all rows. These are the people who manage the site, such as Karin and IT, as shown in [Figure 11](Screenshots/sharepoint-privacy-map.png).
+
+The list History has exactly the same settings: unique permissions with Contribute for the staff group, and the same two item-level choices. Both lists are still empty.
+
+The Friskvård site is now ready for the staff. Elin, Jonas and Sanna can read the movements, and each of them can save their own settings and answers, which nobody else in the group can see. This becomes visible as soon as Elin saves her first settings in the app.

@@ -39,3 +39,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 __pycache__/
+
+# Private story file for the owner
+_storytelling/
