@@ -105,7 +105,7 @@ The movements on Karin's poster ([Figure 2](Screenshots/sharepoint-poster-eight-
 **The movements are kept in a list.** The list "Movements" has one row for each movement, in the same order as on the poster (Figure 6):
 
 1. **Movements** in the left menu.
-2. **Title** is the name of the movement, and **BodyArea** is the part of the body it helps, for example Nacke (neck) or Rygg (back). BodyArea is a choice column: the value is picked from a fixed list, so the same body part is always written the same way. This makes it possible to filter the movements by body part in the app.
+2. **Title** is the name of the movement, and **BodyArea** is the part of the body it helps, for example Nacke (neck) or Rygg (back). BodyArea is a choice column: the value is picked from a fixed list, so the same body part is always written the same way. The app shows it under the name of each movement.
 3. **Instructions** is the same short text as on the poster.
 4. **GIF** is a link to the animation in the picture library. A click on it opens the animation.
 
@@ -278,3 +278,179 @@ The note on the left of Figure 17 says that some people can still read and edit 
 The list History has exactly the same settings: unique permissions with Contribute for the staff group, and the same two item-level choices. Both lists are still empty.
 
 The Friskvård site is now ready for the staff. Elin, Jonas and Sanna can read the movements, and each of them can save their own settings and answers, which nobody else in the group can see. This becomes visible as soon as Elin saves her first settings in the app.
+
+## 6. The Settings Screen: Elin Chooses Her Movements and Times
+
+As said at the end of Section 5, the privacy becomes visible when Elin saves her first settings. This section shows the screen where she does that. It is the first screen of the app, built in Power Apps by the developer of the app in IT. On this screen, each person picks their movements, the times and the days for their breaks, and turns the reminder on or off.
+
+### 6.1 A New App Connected to the Friskvård Lists
+
+The app is a canvas app. In a canvas app, the developer places every part of the screen by hand, like on a blank page. It is created in Power Apps under **Create** (Figure 18):
+
+1. **Create** in the left menu.
+2. **Create from blank**, which starts an empty canvas app. The app is named `workplace-activity-reminder` and uses the tablet format, which fits a PC screen.
+
+![Creating a blank canvas app in Power Apps](Screenshots/powerapps-create-from-blank.png)
+
+*Figure 18. A new canvas app is started from blank.*
+
+**The app gets its data from SharePoint.** With **Add data** > **SharePoint**, the app is pointed to the Friskvård site, and the lists it needs are picked (Figure 19):
+
+1. **Movements**, to show the eight movements, and **Settings**, to read and save each person's choices.
+2. **Connect** adds both lists to the app.
+
+![Choosing the lists Movements and Settings for the app](Screenshots/powerapps-choose-lists.png)
+
+*Figure 19. The app uses the lists Movements and Settings.*
+
+The two lists now show in the **Data** pane (Figure 20):
+
+1. The **Data** icon in the left bar.
+2. The two lists, each with a SharePoint connection. A connection is the app's way into a service such as SharePoint.
+
+![The Data pane with the two lists](Screenshots/powerapps-data-two-lists.png)
+
+*Figure 20. The two lists in the Data pane of the app.*
+
+The connection always signs in as the person who uses the app, not as the developer. When Elin uses the app, SharePoint sees Elin. This is why the permissions from Section 5 apply in the app too.
+
+### 6.2 Controls, Properties and Formulas
+
+The screen is built from controls. A control is one part of the screen, such as a text, a list or a button. Each control has properties, such as its size, its text or what it shows. The value of a property is a formula, written in Power Fx, the formula language of Power Apps. It works much like a formula in Excel.
+
+The settings screen has these controls:
+
+- **lblMovements**, **lblTimes**, **lblDays** and **lblActive** are labels: the headings "Välj dina rörelser", "Tider", "Dagar" and "Påminnelser".
+- **galMovements** is a gallery. A gallery shows the same layout once for each row of a list, here once for each movement: the animation, the name and the body part.
+- **chkChoose** is a check box inside the gallery, so every movement gets its own box "Välj" (choose).
+- **cmbTimes** and **cmbDays** are combo boxes: drop-down lists where more than one value can be picked.
+- **tglActive** is a toggle, an on/off switch for the reminder.
+- **btnSave** is the button "Spara" (save).
+
+**Where a formula is set.** All formulas are set the same way. The combo box for the times shows it (Figure 21):
+
+1. The control is selected in the **Tree view**, the list of all controls on the screen.
+2. The property is picked in the drop-down at the top left, here **Items**, which says what the control lists.
+3. The formula is written in the formula bar next to it. `Choices(Settings.Times)` takes the choices of the column Times in the list Settings, so the combo box offers exactly the times from 00:00 to 23:30.
+4. The control on the screen, with two times picked.
+
+![Where a property and its formula are set](Screenshots/powerapps-property-example.png)
+
+*Figure 21. The property Items of the combo box cmbTimes and its formula.*
+
+### 6.3 What Each Control Does
+
+Figure 22 shows the finished screen with the formulas that make it work. The numbers match the list below.
+
+![The settings screen with the formulas of each control](Screenshots/powerapps-settings-screen-formulas.png)
+
+*Figure 22. The settings screen and the formulas behind it.*
+
+1. **Load the saved choices (SettingsScreen, OnVisible).** OnVisible runs each time the screen opens. It looks up the row in Settings where UserEmail is the e-mail of the person who uses the app (`User().Email`), and keeps it in a variable called `varMyRow`. A variable is a named place where the app keeps a value while it runs. Then it puts the saved movements into a collection called `colChosen`. A collection is a small table that lives only inside the app. If the person has no row yet, both stay empty.
+2. **Choose a movement (chkChoose).** The box is ticked when the movement is in `colChosen` (Default). Ticking it adds the movement to `colChosen` (OnCheck), and removing the tick takes it out again (OnUncheck). So `colChosen` always holds what is ticked on the screen.
+3. **Choose the times (cmbTimes).** The combo box lists all times from the column Times (Items) and starts with the times saved in the person's row (DefaultSelectedItems).
+4. **Choose the days (cmbDays).** The same for the days, from Mån to Sön.
+5. **Save (btnSave, OnSelect).** OnSelect runs when the button is clicked. First it checks the choices (see Section 6.4). Then it saves them with `Patch`, the function that writes a row to a list. If the person has no row yet, Patch creates a new one (`Defaults(Settings)`). If the row exists, Patch changes it. Last, a green message "Dina inställningar är sparade." (your settings are saved) is shown. If the save fails, for example when the network is down, the app shows "Det gick inte att spara. Försök igen." (it could not be saved, try again) instead (`IfError`).
+
+All properties that were set on the screen, as text:
+
+| Control | Property | Formula |
+|---|---|---|
+| SettingsScreen | OnVisible | `Set(varMyRow, LookUp(Settings, UserEmail = User().Email)); ClearCollect(colChosen, ForAll(varMyRow.Movements As saved, LookUp(Movements, ID = saved.Id)))` |
+| galMovements | Items | `Movements` |
+| Image1 (in the gallery) | Image | `ThisItem.GIF` |
+| Title1 (in the gallery) | Text | `ThisItem.Title` |
+| Subtitle1 (in the gallery) | Text | `ThisItem.BodyArea.Value` |
+| chkChoose | Text | `"Välj"` |
+| chkChoose | Default | `ThisItem.ID in colChosen.ID` |
+| chkChoose | OnCheck | `Collect(colChosen, ThisItem)` |
+| chkChoose | OnUncheck | `RemoveIf(colChosen, ID = ThisItem.ID)` |
+| cmbTimes | Items | `Choices(Settings.Times)` |
+| cmbTimes | DefaultSelectedItems | `varMyRow.Times` |
+| cmbTimes | InputTextPlaceholder | `"Välj tider"` |
+| cmbDays | Items | `Choices(Settings.Days)` |
+| cmbDays | DefaultSelectedItems | `varMyRow.Days` |
+| cmbDays | InputTextPlaceholder | `"Välj dagar"` |
+| tglActive | Default | `If(IsBlank(varMyRow), true, varMyRow.Active)` |
+| tglActive | TrueText / FalseText | `"På"` / `"Av"` |
+| btnSave | Text | `"Spara"` |
+| btnSave | OnSelect | the formula in box 5 of Figure 22 |
+
+The toggle starts as on for a new person, because a person who opens the app usually wants the reminder. If a row exists, it shows the saved value.
+
+**Why the saved movements are loaded one by one.** A simpler formula would ask "is this movement in the saved list?" for every movement. Power Apps cannot send that kind of question to SharePoint, so it would only check the first rows of the list and warn about it. Looking up each saved movement by its ID is a question SharePoint can answer directly, however long the list becomes.
+
+### 6.4 A Check Before Saving
+
+A row without movements, times or days would give a reminder that never appears. So the button checks the choices before it saves. If one is missing, the app shows a red message and saves nothing:
+
+- "Välj minst en rörelse." (choose at least one movement)
+- "Välj minst en tid." (choose at least one time)
+- "Välj minst en dag." (choose at least one day)
+
+Here all times are removed, and Spara is clicked (Figure 23):
+
+1. The red message "Välj minst en tid.".
+2. Tider is empty. The movements and days are still chosen, so only this one check stops the save.
+
+![The app stops the save when no time is chosen](Screenshots/powerapps-check-before-save.png)
+
+*Figure 23. No time is chosen, so the app does not save.*
+
+### 6.5 Sharing the App with the Staff
+
+The app is saved and then published with **Publish**, which makes the new version the one that users get. Then the developer shares it with the staff group from Section 5.1. Sharing is done from the app list on the Power Apps home page, with the **three dots** next to the app > **Share** (Figure 24):
+
+1. A note that the app uses data that may need more permissions. The staff already have these permissions on the Friskvård site (Section 5), so nothing more is needed.
+2. The staff group **Rörelsepaus - användare**. The group gets the role User: its members can use the app, but not change it.
+3. **Share** gives the group access.
+
+![Sharing the app with the staff group](Screenshots/powerapps-share-app-group.png)
+
+*Figure 24. The app is shared with the staff group.*
+
+Like on the site, the app is shared with the group and not with each person. A new nurse who joins the group can use the app at once.
+
+### 6.6 Elin and Jonas Use the App
+
+Elin opens Power Apps at `apps.powerapps.com`. The app shows under **Shared with me**. The first time she opens it, Power Apps asks her to allow the connection (Figure 25):
+
+1. The SharePoint connection, signed in as **Elin**, not as the developer.
+2. What the app may do: read and write records (rows).
+3. **Allow** creates Elin's own connection.
+
+![Elin allows the app to use SharePoint as her](Screenshots/powerapps-allow-connection-elin.png)
+
+*Figure 25. Elin allows the app's connection to SharePoint.*
+
+Elin has never saved anything, so the screen opens empty (Figure 26):
+
+1. No movement is ticked.
+2. Tider and Dagar are empty. Rows of other people in Settings, such as the one the developer saved while building the app, are not shown, because Elin did not create them.
+
+![The settings screen opens empty for Elin](Screenshots/powerapps-first-open-elin.png)
+
+*Figure 26. The first time Elin opens the app, nothing is chosen.*
+
+Elin ticks two movements, picks her times and days, and clicks Spara (Figure 27):
+
+1. The green message "Dina inställningar är sparade.".
+2. Her movements: Nackrullning and Axellyft.
+3. Her times, 15:00 and 16:00, on Tor (Thursday) and Fre (Friday), with the reminder on.
+
+![Elin's choices are saved](Screenshots/powerapps-saved-elin.png)
+
+*Figure 27. Elin's own settings are saved.*
+
+**Jonas cannot see Elin's choices.** Jonas Berg opens the same app on his own account and saves his own choices, which are different. Nothing of Elin's row shows on his screen (Figure 28):
+
+1. His movements: Armsträckning and Handledscirklar. The list is scrolled down to show the last movements, Ryggsträckning and Ögonpaus.
+2. His times, 07:00, 08:00 and 09:00, on Mån, Tis and Ons.
+
+![Jonas sees and saves only his own choices](Screenshots/powerapps-own-row-jonas.png)
+
+*Figure 28. Jonas has his own row and sees nothing of Elin's.*
+
+The list Settings now holds one row for Elin and one for Jonas. Each of them sees only their own row in the app, exactly as set in Section 5.3.
+
+The settings screen is finished. Each person can choose their movements, times and days, save them with a check that nothing is missing, and find them again the next time they open the app. The app is shared with the staff group, and Elin and Jonas have shown that each person sees only their own settings.
