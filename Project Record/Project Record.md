@@ -454,3 +454,243 @@ Elin ticks two movements, picks her times and days, and clicks Spara (Figure 27)
 The list Settings now holds one row for Elin and one for Jonas. Each of them sees only their own row in the app, exactly as set in Section 5.3.
 
 The settings screen is finished. Each person can choose their movements, times and days, save them with a check that nothing is missing, and find them again the next time they open the app. The app is shared with the staff group, and Elin and Jonas have shown that each person sees only their own settings.
+
+## 7. The Pop-up: The Movement Appears on the Screen
+
+Section 6 showed where Elin chooses her movements and times. This section shows what she sees when it is time for a break: a small window on her screen with the movement. The window is made by a PowerShell script on the PC.
+
+PowerShell is the script language that is built into Windows. A script is a text file with commands that Windows runs from top to bottom. The pop-up is the script [`App/Show-ActivityReminder.ps1`](../App/Show-ActivityReminder.ps1). It uses Windows Forms, the part of Windows that draws windows, texts and buttons, so nothing extra has to be installed on the PC.
+
+**What the script gets.** The script does not know which movement to show. It gets three values, called parameters, from whoever starts it:
+
+- **Movement**, the name of the movement, for example `Nackrullning`.
+- **Instructions**, the short text from the list Movements.
+- **GifPath**, where the animation is stored on the PC.
+
+**What the script does.** It builds the window in four parts, from top to bottom: the title, the animation, the name with the instructions, and the two buttons. Then it shows the window and waits until the person clicks a button.
+
+### 7.1 The Script, Part by Part
+
+The whole script is shown below in seven parts, in the same order as in the file. Lines that start with `#` are comments: notes for people, which Windows skips. Each part is followed by the lines that matter most.
+
+The script has seven parts:
+
+| Part | What it does |
+|---|---|
+| 1. Description and parameters | Tells people what the script is for, and names the three values it needs |
+| 2. Windows Forms | Loads the part of Windows that draws windows |
+| 3. The window | Makes the window: title, size, no X, always on top |
+| 4. The animation | Puts the GIF in the window |
+| 5. The name and the instructions | Writes the two texts under the GIF |
+| 6. The two buttons | Makes Klar and Hoppa över, each with its own result |
+| 7. Show and answer | Shows the window, waits, and gives back the answer |
+
+**Part 1: Description and parameters.** The text between `<#` and `#>` is a description for people who read the script. The `param` block names the three values the script needs. `Mandatory` means the script does not start without them.
+
+```powershell
+<#
+.SYNOPSIS
+    Shows one movement break reminder: the animation, the instructions and two buttons.
+
+.DESCRIPTION
+    A small window appears on top of all other windows. It shows the movement as an
+    animated GIF, its name and its instructions. The person clicks "Klar" (done) or
+    "Hoppa över" (skip). The script returns the answer, so the script that started it
+    can save it in SharePoint.
+
+    The window cannot be closed with the X button. The person must choose one answer,
+    so every reminder gets exactly one answer.
+
+.EXAMPLE
+    .\Show-ActivityReminder.ps1 -Movement "Nackrullning" `
+        -Instructions "Rulla huvudet lugnt från sida till sida, 5 gånger." `
+        -GifPath "C:\Program Files\ActivityReminder\gifs\nackrullning.gif"
+#>
+param(
+    # The name of the movement, for example "Nackrullning".
+    [Parameter(Mandatory)] [string] $Movement,
+
+    # The short instruction text from the list Movements.
+    [Parameter(Mandatory)] [string] $Instructions,
+
+    # The full path to the GIF file on the PC.
+    [Parameter(Mandatory)] [string] $GifPath
+)
+```
+
+- `$Movement`, `$Instructions` and `$GifPath`: a word that starts with `$` is a variable, a named box that holds a value. The rest of the script uses these three boxes.
+
+**Part 2: Windows Forms.** These two lines load Windows Forms and its drawing tools. The blue color is the same as the buttons in the app, so the pop-up looks like it belongs to the app.
+
+```powershell
+# Windows Forms is the part of Windows that draws windows, texts and buttons.
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+# Colors and font of the app, so the pop-up looks like the Power App.
+$blue  = [System.Drawing.Color]::FromArgb(56, 96, 178)
+$font  = 'Segoe UI'
+```
+
+- `FromArgb(56, 96, 178)`: a color made of red, green and blue, each from 0 to 255.
+
+**Part 3: The window.** An empty window is made, and then its settings are filled in one by one, like the properties of a control in Power Apps (Section 6).
+
+```powershell
+# --- The window ---------------------------------------------------------------
+$form = New-Object System.Windows.Forms.Form
+$form.Text            = 'Dags för en rörelsepaus'      # "Time for a movement break"
+$form.ClientSize      = New-Object System.Drawing.Size(420, 470)
+$form.StartPosition   = 'CenterScreen'
+$form.FormBorderStyle = 'FixedDialog'
+$form.ControlBox      = $false      # no X, minimize or maximize: the person must answer
+$form.TopMost         = $true       # stays on top of other windows
+$form.ShowInTaskbar   = $true
+$form.BackColor       = [System.Drawing.Color]::White
+```
+
+- `ControlBox = $false`: removes the X and the buttons to make the window small or big. This is what makes the person answer.
+- `TopMost = $true`: the window stays in front of every other program.
+- `FixedDialog`: the window cannot be made bigger or smaller with the mouse.
+- `Size(420, 470)`: 420 pixels wide and 470 pixels high.
+
+**Part 4: The animation.** A PictureBox is a box that shows a picture. When the picture is a GIF, it plays the animation by itself.
+
+```powershell
+# --- The animation ------------------------------------------------------------
+# A PictureBox plays an animated GIF by itself.
+$picture = New-Object System.Windows.Forms.PictureBox
+$picture.Location = New-Object System.Drawing.Point(90, 20)
+$picture.Size     = New-Object System.Drawing.Size(240, 240)
+$picture.SizeMode = 'Zoom'
+if (Test-Path -LiteralPath $GifPath) {
+    $picture.Image = [System.Drawing.Image]::FromFile($GifPath)
+}
+$form.Controls.Add($picture)
+```
+
+- `Point(90, 20)`: the place of the box, 90 pixels from the left and 20 from the top of the window. The same idea is used for every part below.
+- `if (Test-Path ...)`: the GIF is loaded only if the file exists. If it is missing, the window still appears with the name and the instructions, so the reminder is never lost.
+- `Controls.Add`: puts the box into the window.
+
+**Part 5: The name and the instructions.** A Label is a piece of text in a window. The first label is the name in big bold letters, the second is the instructions.
+
+```powershell
+# --- The name and the instructions --------------------------------------------
+$title = New-Object System.Windows.Forms.Label
+$title.Text      = $Movement
+$title.Font      = New-Object System.Drawing.Font($font, 16, [System.Drawing.FontStyle]::Bold)
+$title.Location  = New-Object System.Drawing.Point(20, 272)
+$title.Size      = New-Object System.Drawing.Size(380, 36)
+$title.TextAlign = 'MiddleCenter'
+$form.Controls.Add($title)
+
+$text = New-Object System.Windows.Forms.Label
+$text.Text      = $Instructions
+$text.Font      = New-Object System.Drawing.Font($font, 11)
+$text.Location  = New-Object System.Drawing.Point(30, 312)
+$text.Size      = New-Object System.Drawing.Size(360, 60)
+$text.TextAlign = 'TopCenter'
+$form.Controls.Add($text)
+```
+
+- `Text = $Movement` and `Text = $Instructions`: the two labels show the values the script was given in Part 1.
+
+**Part 6: The two buttons.** Each button gets a DialogResult: the result the window gives when that button is clicked. Klar gives `OK` and Hoppa över gives `Ignore`. Clicking either one closes the window.
+
+```powershell
+# --- The two buttons ----------------------------------------------------------
+# Each button closes the window with its own result: OK = done, Ignore = skip.
+$done = New-Object System.Windows.Forms.Button
+$done.Text         = 'Klar'
+$done.Font         = New-Object System.Drawing.Font($font, 12, [System.Drawing.FontStyle]::Bold)
+$done.Location     = New-Object System.Drawing.Point(40, 395)
+$done.Size         = New-Object System.Drawing.Size(160, 48)
+$done.BackColor    = $blue
+$done.ForeColor    = [System.Drawing.Color]::White
+$done.FlatStyle    = 'Flat'
+$done.DialogResult = [System.Windows.Forms.DialogResult]::OK
+$form.Controls.Add($done)
+
+$skip = New-Object System.Windows.Forms.Button
+$skip.Text         = 'Hoppa över'
+$skip.Font         = New-Object System.Drawing.Font($font, 12)
+$skip.Location     = New-Object System.Drawing.Point(220, 395)
+$skip.Size         = New-Object System.Drawing.Size(160, 48)
+$skip.FlatStyle    = 'Flat'
+$skip.DialogResult = [System.Windows.Forms.DialogResult]::Ignore
+$form.Controls.Add($skip)
+
+$form.AcceptButton = $done          # Enter means "Klar"
+```
+
+- `DialogResult = ...OK` and `...Ignore`: the link between a button and the answer.
+- `AcceptButton = $done`: pressing Enter is the same as clicking Klar.
+
+**Part 7: Show and answer.** `ShowDialog()` shows the window and waits until it closes. Then the time is noted, the window is cleaned away from memory, and the answer is given back as one small record with three fields.
+
+```powershell
+# --- Show the window and wait for the answer ----------------------------------
+$result = $form.ShowDialog()
+$answeredAt = Get-Date
+
+if ($picture.Image) { $picture.Image.Dispose() }
+$form.Dispose()
+
+# Return the answer with the same words as the choice column Answer in History.
+[pscustomobject]@{
+    Movement   = $Movement
+    Answer     = if ($result -eq [System.Windows.Forms.DialogResult]::OK) { 'Klar' } else { 'Hoppade över' }
+    AnsweredAt = $answeredAt
+}
+```
+
+- `$result = $form.ShowDialog()`: the script stops here while the window is open, and `$result` gets the result of the clicked button.
+- `Get-Date`: the date and time of the answer.
+- `if ($result -eq ...OK) { 'Klar' } else { 'Hoppade över' }`: OK becomes the word Klar, everything else becomes Hoppade över. If the window is closed in any other way, for example with Alt+F4 on the keyboard, it also counts as Hoppade över.
+- `[pscustomobject]@{ ... }`: the record with Movement, Answer and AnsweredAt. This is what the script gives back.
+
+### 7.2 Trying the Pop-up: Klar and Hoppa över
+
+To try it, Windows PowerShell is opened in the project folder, and the script is started by hand with the movement Nackrullning:
+
+```powershell
+.\App\Show-ActivityReminder.ps1 -Movement "Nackrullning" -Instructions "Rulla huvudet lugnt från sida till sida, 5 gånger." -GifPath "$PWD\Assets\movement-gifs\nackrullning.gif"
+```
+
+`$PWD` means the folder PowerShell is in right now, so the GIF is found in the folder `Assets\movement-gifs` of the project.
+
+The window appears in the middle of the screen, in front of the PowerShell window (Figure 29):
+
+1. The command that starts the script, with the three values.
+2. The title "Dags för en rörelsepaus" (time for a movement break). There is no X to close the window, and no button to make it small. The person must answer, so every reminder gets exactly one answer.
+3. The animation, the same GIF as in the app. A GIF plays by itself in the window.
+4. The name of the movement and its instructions.
+5. The two buttons: **Klar** (done) and **Hoppa över** (skip). Enter on the keyboard means Klar.
+
+The window also stays on top of all other windows, so it is not hidden behind the program Elin is working in.
+
+![The command and the pop-up with the movement Nackrullning](Screenshots/powershell-popup-nackrullning.png)
+
+*Figure 29. The command starts the script, and the pop-up shows the movement and waits for an answer.*
+
+**What the script gives back.** When a button is clicked, the window closes and the script returns the answer. Because the script was started by hand, the answer is printed in the same PowerShell window, right under the command that started it. This is the record from Part 7 of the script ([Section 7.1](#71-the-script-part-by-part)), with its three fields as columns. It uses the same words as the choice column Answer in the list History (Section 4.3), so the answer can be saved there without any change.
+
+First Klar is clicked, and then the same command is started again (Figure 30):
+
+1. The answer to the first pop-up: Nackrullning, **Klar**, with the date and time of the click.
+2. The same command again. A new pop-up opens for the second answer.
+
+![The answer Klar and the same command again](Screenshots/powershell-result-klar.png)
+
+*Figure 30. Klar is printed under the command, and the script is started a second time.*
+
+This time Hoppa över is clicked (Figure 31):
+
+1. The answer to the second pop-up: Nackrullning, **Hoppade över**, with the date and time of the click.
+
+![The answer Hoppade över](Screenshots/powershell-result-hoppa-over.png)
+
+*Figure 31. Hoppa över gives the answer Hoppade över.*
+
+The pop-up works on its own: it shows any movement it is given and returns Elin's answer. It does not yet know Elin's settings, and the answer is only printed in the PowerShell window, not saved anywhere. Its place is the list History in SharePoint. For that, the script must be able to sign in to SharePoint as Elin.
