@@ -1,0 +1,5 @@
+{
+    "TenantId": "<the tenant ID of the hospital>",
+    "ClientId": "<the application ID of the app registration Rörelsepaus>",
+    "SiteUrl": "https://<hospital>.sharepoint.com/sites/friskvard"
+}

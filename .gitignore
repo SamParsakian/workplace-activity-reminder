@@ -42,3 +42,6 @@ __pycache__/
 
 # Private story file for the owner
 _storytelling/
+
+# The real settings of the pop-up (tenant and app IDs); the example file is committed
+App/ActivityReminder.config.json

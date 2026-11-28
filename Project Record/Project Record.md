@@ -720,3 +720,490 @@ The same command was started three times, and a different button was clicked eac
 *Figure 30. Each button gives its own answer, printed under the command.*
 
 The pop-up works on its own: it shows any movement it is given and returns Elin's answer. It does not yet know Elin's settings, and the answer is only printed in the PowerShell window, not saved anywhere. Its place is the list History in SharePoint. For that, the script must be able to sign in to SharePoint as Elin.
+
+## 8. Signing In: Elin's Answers Are Saved in SharePoint
+
+Section 7 ended with a pop-up that shows a movement and returns Elin's answer, but saves it nowhere. This section connects the pop-up to SharePoint. A second script signs in as Elin, reads her own row in the list Settings, shows her movements at her chosen times, and saves each answer as a new row in the list History.
+
+**How can a script on the PC sign in as Elin?** A script cannot open SharePoint by itself. It needs an app registration: an entry in Microsoft Entra that describes a program and what that program may do. It works like a visitor badge at the hospital entrance: the badge says who may use it and which doors it opens. The script shows this badge when it signs in, and Elin signs in with her own account. No password is stored in the script or on the PC.
+
+**Why Elin's own account, and not one account for everyone?** Section 5.3 set each list so that a person sees only the rows they created. This works only if every answer is saved by the person who gave it. With one shared account for all staff, every row would belong to that account, and the privacy from Section 5 would be lost. So the script always works as the person who uses the PC, and can never do more than that person may do.
+
+The table shows everything that must be set before the script can work, who sets it, and where it is shown:
+
+| What | Who sets it | What it allows | Shown in |
+|---|---|---|---|
+| App registration "Rörelsepaus" | IT, once | A program on the hospital PCs may sign in with the staff's own accounts | Section 8.1 |
+| Permission User.Read | IT, once | The script may read the name of the person who signed in | Section 8.1 |
+| Permission Sites.Selected, with the site Friskvård | IT, once | The script may open only the sites IT names, and IT names only Friskvård | Section 8.1 |
+| Assignment to the staff group | IT, once | Only members of "Rörelsepaus - användare" may use the app registration | Section 8.2 |
+| Permissions on the site and the lists | Karin and IT | What each person may see and change on Friskvård | Section 5 |
+| The settings file on the PC | IT, at install | Tells the script which hospital, app registration and site to use | Section 8.3 |
+
+### 8.1 The App Registration: A Badge That Opens Only One Door
+
+**Where:** Microsoft Entra admin center > App registrations > Rörelsepaus.
+
+**What is set:** IT registers the app once for the whole hospital. The registration is called "Rörelsepaus", the same name the staff see in the app. Three settings make it safe for a hospital (Figure 31):
+
+1. **App registrations** in the left menu, where every program of the hospital is registered.
+2. The app registration **Rörelsepaus**. Its IDs are hidden in the figure. The script needs two of them, and they are kept in the settings file (Section 8.3).
+3. **Supported account types: My organization only.** Only accounts of the hospital can sign in, never accounts from outside.
+4. **Client credentials: Add a certificate or secret.** The link means that the registration has no certificate and no secret (a password for programs). There is nothing that could be copied from a PC and used somewhere else.
+5. **Redirect URIs: 2 public client.** A public client is a program that runs on the person's own PC and signs in with the person's own account. The two addresses are where Windows sends the result of the sign-in back to the script.
+
+![The app registration Rörelsepaus in Microsoft Entra](Screenshots/entra-app-registration-rorelsepaus.png)
+
+*Figure 31. The app registration "Rörelsepaus": hospital accounts only, no secret, and a public client.*
+
+**What the badge opens.** A permission says what a program may do in Microsoft 365. A delegated permission is used on behalf of the signed-in person: the program may do only what the permission allows AND what the person may do. The page **API permissions** shows the two permissions of Rörelsepaus (Figure 32):
+
+1. **API permissions** in the menu of the app registration.
+2. The two permissions: **Sites.Selected** and **User.Read**.
+3. **Delegated** for both, so the script always works as the person.
+4. **Granted for Stockholm Demo Hospital.** IT has approved the permissions once for all staff (admin consent), so nobody is asked to approve them at the first sign-in.
+
+![The two delegated permissions of Rörelsepaus](Screenshots/entra-app-api-permissions.png)
+
+*Figure 32. The permissions Sites.Selected and User.Read, both delegated and approved by IT.*
+
+In plain words: **User.Read** lets the script read who signed in, for example `elin.nystrom@...`, so it can find her row in Settings. **Sites.Selected** opens no site at all by itself. IT then names the sites the app may use, one by one, and for Rörelsepaus IT has named only Friskvård, with the right to write rows. The script can therefore never open any other SharePoint site of the hospital, such as an HR site, even if the person who uses it has access there. This naming is done once by IT with Microsoft Graph and has no page of its own in the admin center.
+
+### 8.2 Only the Staff Group May Use the Badge
+
+**Where:** Microsoft Entra admin center > Enterprise applications > Rörelsepaus.
+
+**What is set:** Every app registration also has a second page, the enterprise application. It decides who in the hospital may use it. Without a setting there, every account of the hospital could sign in to Rörelsepaus. For a reminder that only some staff use, that is more than needed (Figure 33):
+
+1. The enterprise application **Rörelsepaus**. It is opened from the app registration with the link "Managed application in local directory" in [Figure 31](Screenshots/entra-app-registration-rorelsepaus.png).
+2. **Properties** in the menu.
+3. **Assignment required? Yes.** Only people who are assigned to the app may sign in to it. Everybody else is stopped by Microsoft Entra before the script reaches SharePoint.
+
+![The properties of the enterprise application Rörelsepaus](Screenshots/entra-enterprise-app-properties.png)
+
+*Figure 33. Assignment required: only assigned people may use Rörelsepaus.*
+
+The people are assigned through the same group as in Section 5.1, so that IT manages the staff in one place (Figure 34):
+
+1. The page **Users and groups** of the enterprise application.
+2. **Users and groups** in the menu.
+3. The group **Rörelsepaus - användare** as the only assignment. Its members are Elin, Jonas and Sanna, as shown in [Figure 12](Screenshots/entra-group-members.png).
+
+![The staff group is assigned to Rörelsepaus](Screenshots/entra-enterprise-app-users-groups.png)
+
+*Figure 34. The staff group is the only assignment of Rörelsepaus.*
+
+When a new nurse starts to use the app, IT adds her to the group once. She then gets the right permissions on the site (Section 5) and may use the sign-in of the script at the same time.
+
+### 8.3 The Settings File: Where the Script Finds the Hospital
+
+The script must know three things about the hospital: the ID of the hospital's Microsoft Entra (the tenant), the ID of the app registration, and the address of the Friskvård site. These are not secrets, but they belong to one hospital and should not be written inside the script. So they are kept in a small settings file next to the script, `ActivityReminder.config.json`.
+
+The project holds an example of this file with empty places, [`App/ActivityReminder.config.example.json`](../App/ActivityReminder.config.example.json). IT fills in the real values once and copies the file to the PCs together with the script:
+
+```json
+{
+    "TenantId": "<the tenant ID of the hospital>",
+    "ClientId": "<the application ID of the app registration Rörelsepaus>",
+    "SiteUrl": "https://<hospital>.sharepoint.com/sites/friskvard"
+}
+```
+
+JSON is a simple text format for settings: each name in quotes is followed by its value.
+
+### 8.4 The Script, Part by Part
+
+The second script is [`App/Start-ActivityReminder.ps1`](../App/Start-ActivityReminder.ps1). It runs once per sign-in to Windows and stays open during the day. For each reminder, it starts the pop-up from Section 7 and waits for the answer.
+
+One question shapes the whole script: **what happens if the network is gone when Elin clicks Klar?** On a hospital PC, the network can drop for a moment, for example when a laptop on a cart moves between two wireless access points. An answer must never be lost because of that. So each answer is first written to a small file on the PC, in a folder called the queue, and only then sent to SharePoint. A file that is sent is removed. A file that cannot be sent stays and is sent again before the next reminder. This is like putting a letter in the outbox: if the post office is closed, the letter waits there and goes with the next post.
+
+The script uses Microsoft Graph, the common way to reach Microsoft 365 services such as SharePoint from a program. The commands for Microsoft Graph come from the module Microsoft.Graph.Authentication, a free add-on for PowerShell from Microsoft, which IT installs on each PC together with the script.
+
+The whole script is shown below in eight parts, in the same order as in the file:
+
+| Part | What it does |
+|---|---|
+| 1. Description and parameter | Tells people what the script is for, and names its one choice, `-Now` |
+| 2. Settings, folders and log lines | Reads the settings file and makes the folders for animations and the queue |
+| 3. Sign in | Signs in as the person who uses the PC |
+| 4. The site and its lists | Finds the Friskvård site and reads the rows of a list |
+| 5. The queue | Saves each answer as a file first, then sends it to History |
+| 6. The person's settings | Reads the person's own row, the days and the chosen movements |
+| 7. The animations | Downloads each animation once and keeps it on the PC |
+| 8. The day's reminders | Waits for each time, shows the pop-up and saves the answer |
+
+**Part 1: Description and parameter.** The description lists the four steps of the script. The parameter `-Now` is a switch: a choice that is either on or off. When it is on, the script shows one reminder at once instead of waiting for the chosen times. This is how the script is tried by hand in Section 8.5.
+
+```powershell
+<#
+.SYNOPSIS
+    Shows the person's movement breaks during the day and saves each answer in SharePoint.
+
+.DESCRIPTION
+    1. Signs in to SharePoint as the person who uses the PC (the app registration "Rörelsepaus").
+    2. Reads the person's own row in the list Settings: movements, times, days and Active.
+    3. Waits for each chosen time of today and shows the pop-up (Show-ActivityReminder.ps1).
+       "Senare" shows the same reminder again after 10 minutes.
+    4. Saves each answer (Klar or Hoppade över) as a new row in the list History.
+
+    Each answer is first written to a small file on the PC (the queue) and then sent to SharePoint.
+    If SharePoint cannot be reached, the file stays and is sent again before the next reminder,
+    so no answer is lost.
+
+.EXAMPLE
+    .\Start-ActivityReminder.ps1          # the normal day: waits for the chosen times
+    .\Start-ActivityReminder.ps1 -Now     # shows one reminder at once, to try it
+#>
+param(
+    # Show one reminder at once instead of waiting for the chosen times.
+    [switch] $Now
+)
+```
+
+**Part 2: Settings, folders and log lines.** The script reads the settings file from Section 8.3 and makes two folders in the person's own folder on the PC.
+
+```powershell
+# No progress bars: the download of an animation would otherwise cover the top of the window.
+$ProgressPreference = 'SilentlyContinue'
+
+# --- Settings and folders -----------------------------------------------------
+# The tenant, the app registration and the site are kept in a small settings file next to the script.
+$config = Get-Content -Path "$PSScriptRoot\ActivityReminder.config.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+
+# The person's own folder on the PC: the animations and the answers that are not sent yet.
+$dataFolder  = Join-Path $env:LOCALAPPDATA 'ActivityReminder'
+$gifFolder   = Join-Path $dataFolder 'gifs'
+$queueFolder = Join-Path $dataFolder 'queue'
+New-Item -ItemType Directory -Force -Path $gifFolder, $queueFolder | Out-Null
+
+function Write-ReminderLog($message) {
+    Write-Host "$(Get-Date -Format 'HH:mm:ss')  $message"
+}
+```
+
+- `$ProgressPreference = 'SilentlyContinue'`: hides the progress bar that PowerShell shows while a file is downloaded.
+- `$PSScriptRoot`: the folder where the script itself is saved. The settings file is next to it.
+- `$env:LOCALAPPDATA`: the person's own folder for program data on the PC, for example `C:\Users\<name>\AppData\Local`. Each person who signs in to the PC has their own, so Elin's queue is never mixed with Jonas's.
+- `gifs` keeps the animations, `queue` keeps the answers that are not sent yet.
+- `Write-ReminderLog`: writes one line with the time in front, for example `10:30:04  Signed in as ...`. These are the lines seen in the figures of Section 8.5.
+
+**Part 3: Sign in.** `Connect-MgGraph` signs in with the app registration from Section 8.1 and asks for the two permissions from Figure 32. If Windows already knows the person who signed in to the PC, it happens without any window. Otherwise, a normal Microsoft sign-in window opens once.
+
+```powershell
+# --- Sign in to SharePoint as the person ---------------------------------------
+# Connect-MgGraph signs in with the app registration "Rörelsepaus". If Windows already knows the
+# person, it happens without a window. Otherwise a normal Microsoft sign-in window opens once.
+Import-Module Microsoft.Graph.Authentication
+try {
+    Connect-MgGraph -TenantId $config.TenantId -ClientId $config.ClientId `
+        -Scopes 'User.Read', 'Sites.Selected' -NoWelcome -WarningAction SilentlyContinue -ErrorAction Stop
+}
+catch {
+    Write-ReminderLog "Sign-in needed: $($_.Exception.Message)"
+    exit 1
+}
+$me = (Get-MgContext).Account
+Write-ReminderLog "Signed in as $me"
+```
+
+- `-TenantId` and `-ClientId`: the two IDs from the settings file.
+- `-Scopes 'User.Read', 'Sites.Selected'`: the two permissions from Figure 32. The script cannot ask for more than the app registration allows.
+- `try` and `catch`: if the sign-in fails, the script writes one line and stops, instead of showing a red error.
+- `exit 1`: stops the script with the number 1, which means "something went wrong". Number 0 means "all is well".
+- `$me`: the account that signed in, for example `elin.nystrom@...`. It is used in Part 6 to find the person's row.
+
+**Part 4: The site and its lists.** The script finds the Friskvård site from its address, and then reads lists from it.
+
+```powershell
+# The site Friskvård, found from its web address.
+$siteUri = [uri] $config.SiteUrl
+try {
+    $site = Invoke-MgGraphRequest -Method GET -Uri "v1.0/sites/$($siteUri.Host):$($siteUri.AbsolutePath)" -ErrorAction Stop
+}
+catch {
+    Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+    exit 1
+}
+$siteApi = "v1.0/sites/$($site.id)"
+
+function Get-ListRows($listName) {
+    # Reads all rows of a list that the person may see. SharePoint gives them in pages.
+    $rows = @()
+    $uri  = "$siteApi/lists/$listName/items?expand=fields&`$top=200"
+    while ($uri) {
+        $page  = Invoke-MgGraphRequest -Method GET -Uri $uri -ErrorAction Stop
+        $rows += $page.value | ForEach-Object { $_.fields }
+        $uri   = $page.'@odata.nextLink'
+    }
+    return $rows
+}
+```
+
+- `Invoke-MgGraphRequest -Method GET`: asks Microsoft Graph for something. GET means "read".
+- `$site.id`: the ID of the site. All the following requests use it.
+- `Get-ListRows`: reads all rows of one list. SharePoint gives the rows in pages of up to 200, so the function asks for the next page (`@odata.nextLink`) until there are no more.
+- Because of the item-level permissions from Section 5.3, SharePoint returns only the rows that the person may see. The script never sees anyone else's settings.
+
+**Part 5: The queue.** Two functions keep the answers safe. `Save-Answer` writes one answer to a file in the queue and then calls `Send-Queue`. `Send-Queue` sends every file in the queue to the list History, oldest first.
+
+```powershell
+# --- The answers: first to the queue, then to History --------------------------
+function Send-Queue {
+    # Sends every answer in the queue to the list History. A sent answer is removed from the queue.
+    # If one fails, the rest wait for the next try.
+    foreach ($file in Get-ChildItem -Path $queueFolder -Filter '*.json' | Sort-Object Name) {
+        $answer = Get-Content -Path $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        $body = @{ fields = @{
+                Title        = $answer.Movement
+                ReminderTime = $answer.ReminderTime
+                Answer       = $answer.Answer
+                AnsweredAt   = $answer.AnsweredAt
+                Computer     = $answer.Computer
+            } } | ConvertTo-Json
+        try {
+            Invoke-MgGraphRequest -Method POST -Uri "$siteApi/lists/History/items" `
+                -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -ErrorAction Stop | Out-Null
+            Remove-Item -Path $file.FullName
+            Write-ReminderLog "Answer saved in History: $($answer.Movement), $($answer.Answer)"
+        }
+        catch {
+            Write-ReminderLog "SharePoint not reachable, the answer waits in the queue: $($_.Exception.Message)"
+            return
+        }
+    }
+}
+
+function Save-Answer($movement, $reminderTime, $result) {
+    # Writes one answer to the queue as a small file, then tries to send the queue at once.
+    $answer = [pscustomobject]@{
+        Movement     = $movement
+        ReminderTime = $reminderTime.ToUniversalTime().ToString('o')
+        Answer       = $result.Answer
+        AnsweredAt   = $result.AnsweredAt.ToUniversalTime().ToString('o')
+        Computer     = $env:COMPUTERNAME
+    }
+    $file = Join-Path $queueFolder ("{0:yyyyMMdd-HHmmss-fff}.json" -f (Get-Date))
+    $answer | ConvertTo-Json | Set-Content -Path $file -Encoding UTF8
+    Send-Queue
+}
+```
+
+- `Sort-Object Name`: the file names start with the date and time, so sorting by name sends the oldest answer first.
+- `fields = @{ ... }`: the five columns of History from Section 4.3. The column **Title** is the internal name of the column Movement.
+- `-Method POST`: adds a new row. POST means "create".
+- `UTF8.GetBytes`: sends the text as UTF-8, so that Swedish letters such as å, ä and ö arrive correctly, for example "Hoppade över".
+- `Remove-Item`: the file is removed only after SharePoint has saved the row.
+- `return` inside `catch`: if one answer cannot be sent, the others are not tried either. They all wait for the next try.
+- `ToUniversalTime().ToString('o')`: the times are saved in world time (UTC) with a `Z` at the end, for example `2026-11-24T09:30:56Z` for 10:30:56 in Stockholm. SharePoint shows them in Swedish time again.
+- `$env:COMPUTERNAME`: the name of the PC, saved in the column Computer.
+
+**Part 6: The person's settings.** The script reads the person's own row in Settings and decides if there is anything to do today.
+
+```powershell
+# --- Read the person's settings ---------------------------------------------------
+# Item-level permissions mean that the person only gets their own row back.
+try {
+    $mine = Get-ListRows 'Settings' | Where-Object { $_.Title -eq $me } | Select-Object -First 1
+}
+catch {
+    Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+    exit 1
+}
+if (-not $mine -or -not $mine.Active) {
+    Write-ReminderLog 'The reminder is not turned on in the app. Nothing to do.'
+    Send-Queue
+    exit 0
+}
+
+$swedishDays = 'Sön', 'Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör'   # Sunday first, like .NET
+$today = $swedishDays[[int](Get-Date).DayOfWeek]
+if (-not $Now -and $today -notin $mine.Days) {
+    Write-ReminderLog "No reminders on $today."
+    Send-Queue
+    exit 0
+}
+
+# The chosen movements, with their instructions and animations, from the list Movements.
+$chosenIds = @($mine.Movements | ForEach-Object { $_.LookupId })
+$movements = @(Get-ListRows 'Movements' | Where-Object { [int] $_.id -in $chosenIds })
+if ($movements.Count -eq 0) {
+    Write-ReminderLog 'No movements are chosen in the app. Nothing to do.'
+    Send-Queue
+    exit 0
+}
+Write-ReminderLog "Movements: $($movements.Title -join ', ')"
+```
+
+- `Where-Object { $_.Title -eq $me }`: the row whose column UserEmail is the person's account (Section 4.2). Title is the internal name of the column UserEmail, the name SharePoint uses behind the scenes.
+- `-not $mine -or -not $mine.Active`: if the person has no row, or has turned the reminder off in the app, the script stops at once. This is what makes the app a free choice for each person (Section 2.2).
+- `$swedishDays`: the days as they are saved by the app, from Sunday (`Sön`) to Saturday (`Lör`), in the same order as Windows counts them. `$today` is today's day, for example `Tis` for a Tuesday.
+- `$mine.Movements.LookupId`: the movements in Settings are links to rows in the list Movements. `LookupId` is the number of each linked row, so the script picks exactly those rows from Movements.
+- `Send-Queue` before each `exit`: even on a day without reminders, answers from an earlier day that are still waiting are sent.
+
+**Part 7: The animations.** The animations are kept in the library Movement GIFs on the site (Section 4.1). The script downloads each animation the first time it is needed and keeps it in the folder `gifs`. The next time, it uses the file on the PC.
+
+```powershell
+function Get-GifPath($movement) {
+    # Downloads the animation from the library Movement GIFs once, and keeps it on the PC.
+    # A new movement from Karin therefore works without a new installation.
+    if (-not $movement.GIF) { return 'none' }     # the pop-up then shows the text without a picture
+    $fileName = [uri]::UnescapeDataString(([uri] $movement.GIF.Url).Segments[-1])
+    $path = Join-Path $gifFolder $fileName
+    if (-not (Test-Path -LiteralPath $path)) {
+        $library = Invoke-MgGraphRequest -Method GET -Uri "$siteApi/lists/Movement GIFs/drive"
+        Invoke-MgGraphRequest -Method GET -Uri "v1.0/drives/$($library.id)/root:/$($fileName):/content" -OutputFilePath $path
+    }
+    return $path
+}
+```
+
+- `return 'none'`: if a movement has no animation, the pop-up shows the name and the instructions without a picture, as explained in Section 7.1, Part 4.
+- `UnescapeDataString`: turns the end of the link into a normal file name, for example `nackrullning.gif`.
+- `-OutputFilePath`: saves the downloaded file on the PC.
+- Because the animations come from the site, a new movement that Karin adds works on every PC without a new installation.
+
+**Part 8: The day's reminders.** This part waits for each chosen time of the day and shows the reminder.
+
+```powershell
+# --- The day's reminders ----------------------------------------------------------
+if ($Now) {
+    $times = @(Get-Date)
+}
+else {
+    $times = @($mine.Times | Sort-Object | ForEach-Object { [datetime]::ParseExact($_, 'HH:mm', $null) })
+    Write-ReminderLog "Times today: $($mine.Times -join ', ')"
+}
+
+$number = 0
+foreach ($time in $times) {
+    if ($time -lt (Get-Date).AddMinutes(-1)) { continue }          # this time has already passed today
+
+    Send-Queue                                                       # answers that are still waiting
+    $wait = ($time - (Get-Date)).TotalSeconds
+    if ($wait -gt 0) { Start-Sleep -Seconds $wait }
+
+    # The movements take turns: the first time shows the first movement, the next time the next one.
+    $movement = $movements[$number % $movements.Count]
+    $number++
+    $gifPath = Get-GifPath $movement
+    Write-ReminderLog "Reminder: $($movement.Title)"
+
+    do {
+        $result = & "$PSScriptRoot\Show-ActivityReminder.ps1" -Movement $movement.Title `
+            -Instructions $movement.Instructions -GifPath $gifPath
+        if ($result.Answer -eq 'Senare') {
+            Write-ReminderLog 'Senare: the reminder comes back in 10 minutes.'
+            Start-Sleep -Seconds 600
+        }
+    } while ($result.Answer -eq 'Senare')
+
+    Save-Answer $movement.Title $time $result
+}
+
+Write-ReminderLog 'No more reminders today.'
+```
+
+- With `-Now`, there is one reminder at once. Otherwise, the chosen times are read from Settings, for example `15:00` and `16:00`.
+- `continue`: a time that has already passed today is skipped. When Elin signs in at 15:30, she gets only the reminder at 16:00.
+- `Start-Sleep`: the script waits without using the PC until the time comes.
+- `$number % $movements.Count`: the movements take turns. With two movements, the first time shows the first movement, the second time the second one, and so on.
+- `do { ... } while`: if Elin clicks Senare, the script waits 600 seconds (10 minutes) and shows the same reminder again. Only Klar or Hoppade över ends the loop and is saved.
+
+### 8.5 Trying It as Elin: One Click, One New Row in History
+
+To try the script, Windows PowerShell is opened in the project folder on Elin's PC, and the script is started with `-Now`:
+
+```powershell
+.\App\Start-ActivityReminder.ps1 -Now
+```
+
+The script signs in, reads Elin's settings and shows the pop-up (Figure 35):
+
+1. The command with `-Now`.
+2. **Signed in as elin.nystrom@...**: the script works as Elin.
+3. **Movements: Nackrullning, Axellyft**: the two movements Elin chose in the app in Section 6.6.
+4. **Reminder: Nackrullning**: the first of her movements is shown.
+5. The pop-up from Section 7.
+
+![The script signs in as Elin and shows her first movement](Screenshots/powershell-signin-popup-elin.png)
+
+*Figure 35. The script signs in as Elin, reads her two movements and shows the first one.*
+
+Elin clicks **Klar**. The pop-up closes and the script saves the answer (Figure 36):
+
+1. **Answer saved in History: Nackrullning, Klar**: the answer went through the queue and was saved in SharePoint at once.
+2. **No more reminders today**: with `-Now` there is only one reminder, so the script ends.
+
+![The answer Klar is saved in History](Screenshots/powershell-signin-answer-saved.png)
+
+*Figure 36. The answer is saved in History within a second of the click.*
+
+**Where the answer is.** The answer is now a row in the list History on the Friskvård site, seen here by Elin in her browser (Figure 37):
+
+1. The list **History** in the menu of the site.
+2. The new row: **Nackrullning**, planned for **10:30**, answer **Klar**, the PC where it appeared, and **Elin Nyström** in the column Created By. The other rows are Elin's earlier answers from the same morning.
+
+![The new row in History](Screenshots/sharepoint-history-first-answer.png)
+
+*Figure 37. Elin's answer as a new row in the list History.*
+
+Because of the item-level permissions from Section 5.3, Elin sees only her own answers in this list. Jonas and Sanna see none of them.
+
+### 8.6 When the Network Is Gone: No Answer Is Lost
+
+Section 8.4 explained the queue. To check it, the Wi-Fi of Elin's PC was turned off while the pop-up was open, and Elin clicked **Klar**. The script could not reach SharePoint (Figure 38):
+
+1. **SharePoint not reachable, the answer waits in the queue**: the script could not save the answer, so the answer stays in the queue. The text after the colon is the error message from Windows.
+
+![The answer waits in the queue](Screenshots/powershell-offline-answer-queued.png)
+
+*Figure 38. Without the network, the answer waits in the queue.*
+
+**Where the answer waits.** The answer is now a small file in Elin's own folder on the PC, opened here in a text editor (Figure 39):
+
+1. The folder **ActivityReminder > queue** and the file. Its name is the date and time of the click: 24 November 2026, 10:31:08.
+2. The answer with the same five values as the columns of History. The times are in world time (UTC), so `09:30:56Z` is 10:30:56 in Stockholm.
+
+![The waiting answer as a file in the queue](Screenshots/explorer-queue-waiting-answer.png)
+
+*Figure 39. The waiting answer, saved as a small file on the PC.*
+
+As long as the network was off, the script could not start a new reminder either. It could not read Elin's settings, so it wrote one clear line and stopped (Figure 40):
+
+1. **SharePoint not reachable, no reminders can be read.**
+
+![Without the network, the script stops with one clear line](Screenshots/powershell-offline-start.png)
+
+*Figure 40. Without the network, the script stops with one clear line.*
+
+When the Wi-Fi was back on, the script was started again. Before it showed the new reminder, it sent the waiting answer (Figure 41):
+
+1. **Answer saved in History: Nackrullning, Klar**: the waiting answer from 10:31 is sent first.
+2. **Reminder: Nackrullning**: only then is the new reminder shown.
+3. **Answer saved in History: Nackrullning, Klar**: the new answer is saved at once.
+
+![The waiting answer is sent before the new reminder](Screenshots/powershell-queue-sent-first.png)
+
+*Figure 41. The waiting answer is sent first, then the new reminder is shown.*
+
+The queue folder is empty again, because every file that is saved in SharePoint is removed (Figure 42):
+
+1. The same folder, **ActivityReminder > queue**.
+2. **This folder is empty.**
+
+![The queue is empty again](Screenshots/explorer-queue-empty.png)
+
+*Figure 42. After sending, the queue is empty.*
+
+Both answers are now in the list History (Figure 43):
+
+1. The answer that waited in the queue: planned for **10:30**, answered at **10:31**. It was saved later, but with the time of the click.
+2. The new answer from **10:35**.
+
+![Both answers in History](Screenshots/sharepoint-history-queued-answer.png)
+
+*Figure 43. The waiting answer and the new one, both in History.*
+
+The answer that was given without the network reached SharePoint with its correct times, as soon as the network was back. No answer was lost.
+
+The reminder now works end to end for Elin. The script signs in as her with an app registration that only opens the Friskvård site and only works for the staff group, shows her own movements, and saves every answer in her own rows in History, even when the network is gone for a while. The script was started by hand with `-Now` in this section, while in daily use it must start by itself when Elin signs in to Windows.
