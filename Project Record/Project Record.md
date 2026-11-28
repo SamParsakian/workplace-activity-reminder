@@ -1456,3 +1456,257 @@ The task was started again with **Run**. This time, no window appeared at all. T
 The reminder now starts by itself, runs without any window, and works on battery. The expected result was reached.
 
 Elin no longer has to do anything on the PC: she signs in, and her reminders come at the times she chose in the app. The same task serves every person who signs in to the PC, each with their own settings and their own answers.
+
+## 11. Event Viewer: IT Can See What the Reminder Does
+
+Since Section 10, the reminder runs by itself and without any window. This is good for Elin, but it raises a new question for IT: when a person says "my reminder did not come today", where can IT look?
+
+### 11.1 The Question: Did the Reminder Really Come?
+
+Task Scheduler only knows the outside of the script. Its History shows when the task started and when it ended, but not what happened in between. At 13:00 the task was started with **Run** (Figure 56):
+
+1. **ActivityReminder** is **Ready** again, last run at 13:00:36, with "The operation completed successfully".
+2. The events of this run, from the bottom up: the task process was created (129), the task started (100), the action started (200), the task was started by a user with Run (110). At 13:01:54 the action ended (201), and the task was completed (102).
+
+![The Task Scheduler History of the run at 13:00](Screenshots/taskscheduler-history-run-1300.png)
+
+*Figure 56. Task Scheduler shows that the script ran for about one minute, but not what it did.*
+
+"Completed successfully" only means that PowerShell ended without a crash. The same words would appear if the script stopped at once because the reminder is turned off in the app, or because the day is not one of Elin's days. So Task Scheduler cannot answer the question.
+
+For the support team, this means:
+
+- **No answer from the PC:** IT cannot see if the pop-up was shown, if the answer was saved, or why nothing happened.
+- **The window is gone:** the lines that the script wrote in Section 8 were only visible in the PowerShell window, which is now hidden.
+
+### 11.2 The Fix: Each Step Is Written to the Windows Log
+
+**Event Viewer** is the place in Windows where programs write what they do. Each line there is called an **event**. An event has a time, a **source** (the name of the program that wrote it), an **event ID** (a number for the kind of event) and a **level**: Information, Warning or Error. IT already uses Event Viewer for other programs, so it is the natural place for the reminder too.
+
+*Solution: the same lines, also in the Windows log.* The script already had one small function that writes every line to the screen (Section 8). This function was changed so that it also writes the line as an event in the log **Application**, with the source **ActivityReminder**:
+
+```powershell
+function Write-ReminderLog($message, $eventId, $level = 'Information') {
+    # Writes one line to the screen and the same text as an event in the Windows Application log,
+    # where IT can read it in Event Viewer (source ActivityReminder).
+    # Event IDs: 1000-1099 normal steps, 2000-2099 warnings, 3000-3099 errors.
+    Write-Host "$(Get-Date -Format 'HH:mm:ss')  $message"
+    try {
+        Write-EventLog -LogName Application -Source 'ActivityReminder' -EventId $eventId -EntryType $level `
+            -Message $message -ErrorAction Stop
+    }
+    catch {
+        # The source is registered once per PC by IT. Without it, the reminder still works.
+    }
+}
+```
+
+- `Write-EventLog`: writes one event to a Windows log.
+- `-EventId` and `-EntryType`: the number and the level of the event.
+- `try` and `catch`: if the event cannot be written, the reminder still goes on. A problem with the log must never stop Elin's breaks.
+
+Each place in the script that writes a line now also gives its own event ID. The numbers are grouped, so IT sees the kind of event from the number alone:
+
+| Event ID | Level | Text in the event | Meaning |
+|---|---|---|---|
+| 1000 | Information | Signed in as ... | The script signed in as the person. |
+| 1001 | Information | Movements: ... | The movements chosen in the app. |
+| 1002 | Information | Times today: ... | The times of today's reminders. |
+| 1003 | Information | Reminder: ... | The pop-up was shown. |
+| 1004 | Information | Senare: ... | The person clicked Senare. |
+| 1005 | Information | Answer saved in History: ... | The answer reached SharePoint. |
+| 1010 | Information | The reminder is not turned on in the app. | Nothing to do for this person. |
+| 1011 | Information | No reminders on ... | Today is not one of the chosen days. |
+| 1012 | Information | No movements are chosen in the app. | Nothing to do for this person. |
+| 1013 | Information | No more reminders today. | The script ended normally. |
+| 2001 | Warning | SharePoint not reachable yet. ... | The network was not ready; the script tries again (Section 10.1). |
+| 2002 | Warning | SharePoint not reachable, the answer waits in the queue. | The answer is kept on the PC (Section 8). |
+| 3001 | Error | Sign-in needed: ... | The person must sign in once. |
+| 3002 | Error | SharePoint not reachable, no reminders can be read. | No reminders today on this PC. |
+
+**The answer itself is not in the log.** Event 1005 names the movement, but not whether the person clicked Klar or Hoppa över. On a shared PC, every person who signs in can read the log Application. The answers belong to each person and stay in their own rows in History (Section 5).
+
+**The source is registered once per PC.** Windows only accepts events from a source that it knows. Registering a new source needs admin rights, so it is done once by IT, at the same time as the files are copied to Program Files (Section 10), in a PowerShell window opened as administrator:
+
+```powershell
+New-EventLog -LogName Application -Source ActivityReminder
+```
+
+After that, the script of every person on the PC can write to it without admin rights.
+
+### 11.3 Testing the Fix: The 13:00 Reminder in Event Viewer
+
+After the new script was copied to Program Files, the task was started again. Elin's settings had one reminder that day, at 13:00. The pop-up came, and Elin clicked **Klar**.
+
+**Finding the events.** In Event Viewer (`eventvwr.msc`), the reminder's events are found in three clicks (Figure 57):
+
+1. **Windows Logs** > **Application**.
+2. **Filter Current Log...** in the right pane.
+3. Under **Event sources**, only **ActivityReminder**.
+
+![The filter on the source ActivityReminder](Screenshots/eventviewer-filter-source.png)
+
+*Figure 57. The log Application is filtered on the source ActivityReminder.*
+
+**The events of the run.** The log Application holds more than 31,000 events of all programs. After the filter, only the reminder's events are left (Figure 58):
+
+1. The filter: log Application, source ActivityReminder, 6 events.
+2. The six events of the run, read from the bottom up: signed in as Elin (1000), her two movements (1001), the time 13:00 (1002), the reminder Handledscirklar at 13:00:42 (1003), the answer saved at 13:01:54 (1005), and no more reminders today (1013).
+3. The text of event 1005: **Answer saved in History: Handledscirklar**, without the answer.
+
+![The six events of the run at 13:00](Screenshots/eventviewer-activityreminder-events.png)
+
+*Figure 58. Event Viewer shows each step of the run, with the time of each step.*
+
+The times match Task Scheduler in [Figure 56](Screenshots/taskscheduler-history-run-1300.png): the task started at 13:00:36, the script signed in five seconds later, and the task ended at 13:01:54, at the same second as the last event.
+
+**The same answer in Elin's week.** Elin then opened **Min vecka** in the app (Section 9) (Figure 59):
+
+1. **Klar: 7**, two more than in [Figure 47](Screenshots/powerapps-myweek-elin.png): the answers at 12:30 (Section 10) and at 13:00.
+2. The newest row: **lör 28 nov 13:00, Handledscirklar, Klar**. This is the answer that event 1005 reported as saved.
+
+![Elin's week with the answer of 13:00](Screenshots/powerapps-myweek-elin-1300.png)
+
+*Figure 59. The answer from the run at 13:00 is in Elin's week.*
+
+IT can now see each step of the reminder in Event Viewer, and the answers stay private to each person. The expected results were reached.
+
+The reminder now tells IT what it does: when it signed in, when the pop-up came and when the answer was saved, or why nothing happened. Elin sees her own answers in the app, and IT sees the steps in Event Viewer, without seeing the answers. This is the base for real troubleshooting: in Section 12, a small change on the site makes Elin's answers disappear without any error, and Event Viewer is the only place that shows why.
+
+## 12. November 28: Elin's Answer Is Missing
+
+Section 11 gave IT a place to see what the reminder does. The same afternoon, a small change on the site shows why this matters.
+
+| | |
+|---|---|
+| Reported by | Elin Nyström |
+| Symptom | "I clicked Klar at 13:30, but Min vecka does not show it." |
+| Component | The reminder on the PC and the list History |
+| Impact | Answers are not saved; the weekly numbers are wrong |
+
+### 12.1 How It Started: Klar Was Clicked, but Nothing Was Saved
+
+At 13:30 the pop-up came as usual, and Elin clicked **Klar**. A few minutes later she opened **Min vecka** in the app (Figure 60):
+
+1. **Klar: 7**, the same number as after the reminder at 13:00 ([Figure 59](Screenshots/powerapps-myweek-elin-1300.png)).
+2. The newest row is still **lör 28 nov 13:00**. The answer of 13:30 is not there.
+
+![Min vecka without the answer of 13:30](Screenshots/powerapps-myweek-1330-missing.png)
+
+*Figure 60. Elin's week does not show the answer she just gave.*
+
+For Elin, this means:
+
+- **Her work is not counted:** she did the break, but her week says she did not.
+- **No message:** the pop-up closed normally, and the app opens without any error.
+
+For the support team, this means:
+
+- **Nothing looks wrong:** the app works, and the reminder came on time.
+- **Task Scheduler is green:** the run that started at 13:20 ended at 13:33:45 with "The operation completed successfully" (Figure 61).
+
+The Task Scheduler view of the run (Figure 61):
+
+1. **ActivityReminder**, last run 13:20:06, last result "The operation completed successfully".
+2. The events of the run: started at 13:20:06 (129, 100, 200, 110), and completed at 13:33:45 (201, 102), without any error.
+
+![Task Scheduler says the run was successful](Screenshots/taskscheduler-history-run-1320-ok.png)
+
+*Figure 61. Task Scheduler shows a successful run, even though the answer was not saved.*
+
+### 12.2 Finding the Cause: The Warning in Event Viewer
+
+The place to look is the one from Section 11: Event Viewer, the log Application, filtered on the source ActivityReminder ([Figure 57](Screenshots/eventviewer-filter-source.png)). Between the normal blue events, there is one yellow one (Figure 62):
+
+1. **Warning 2002** at 13:33:45, the second when Elin clicked Klar.
+2. Its text: **SharePoint not reachable, the answer waits in the queue: Response status code does not indicate success: NotFound (Not Found).**
+
+![Warning 2002 in Event Viewer](Screenshots/eventviewer-warning-2002.png)
+
+*Figure 62. The warning that tells why the answer was not saved.*
+
+**How to read the warning.** The first words are the script's own guess: "SharePoint not reachable". The words after the colon come from SharePoint itself, and they say something more exact: **NotFound**. A PC without network gets no answer from SharePoint at all. Here SharePoint did answer, so the network works. It only says that the thing the script asked for does not exist. The script asked for one thing only: the list **History**, to add a row to it (Section 8):
+
+```powershell
+Invoke-MgGraphRequest -Method POST -Uri "$siteApi/lists/History/items" ...
+```
+
+**The list has a new name.** In the list settings of the site Friskvård, the list is now called **Historik** (Figure 63). Karin had renamed it earlier that day, so that all names on the site are in Swedish:
+
+1. **Name: Historik**.
+2. The web address still ends with **/Lists/History**. Renaming a list changes only the name that people see, not the address.
+3. The new name in the menu of the site.
+
+![The list History is now called Historik](Screenshots/sharepoint-list-renamed-historik.png)
+
+*Figure 63. The list was renamed to Historik, but its web address stayed the same.*
+
+**Why the app still works.** When the app was connected to the list in Section 6.1, Power Apps saved the list's ID, a long number that never changes. So the app still finds the list and shows the old rows. The script asks for the list by its name, and there is no list called History anymore.
+
+**The answer is not lost.** As planned in Section 8, the answer was first written to a small file on the PC. The file is still there, in the person's own folder `%LOCALAPPDATA%\ActivityReminder\queue` (Figure 64):
+
+1. The folder **queue**, with one file, named after the time it was written.
+2. The answer: Handledscirklar, **Klar**, on DESKTOP-UH2J0N9. The times end with "Z", which means world time (UTC): 12:30Z is 13:30 in Sweden.
+
+![The answer waits in the queue on the PC](Screenshots/explorer-queue-answer-waiting.png)
+
+*Figure 64. The answer of 13:30 waits on the PC until it can be sent.*
+
+In short: the list was renamed, the script could not find it, and only Event Viewer showed this.
+
+### 12.3 Defining the Fix: The List Gets Its Name Back
+
+The first idea of many people is to restart the PC or install the reminder again. Neither helps: the PC and the script are fine, the change is on the site. A second idea is to change the script to the new name Historik. This works, but then every PC needs a new version of the script, and the next rename breaks it again.
+
+| Goal | Today | Expected after the fix |
+|---|---|---|
+| **Answers are saved** | Each answer waits in the queue (warning 2002) | Each answer is saved in History (event 1005) |
+| **No answer is lost** | The answer of 13:30 is only on the PC | The answer of 13:30 is in History |
+| **Elin's week is right** | Klar: 7, no row for 13:30 | Klar: 8, with the row for 13:30 |
+| **Nothing else changes** | The app and the older answers work | The same |
+
+In short, the list must be found by the script again, without a new version on any PC.
+
+### 12.4 The Fix: Renaming the List Back
+
+**Problem: the script and the list do not agree on the name.** The script looks for History; the list is called Historik. *Solution: the list is named History again.* This is the smallest change: one field on the site, and every PC works again at once. The list names are used by the reminder, so they must stay as they are.
+
+In the list settings, under **List name, description and navigation** (Figure 65):
+
+1. **Name: History**, then **Save**.
+
+![The list gets its name History back](Screenshots/sharepoint-list-name-back-history.png)
+
+*Figure 65. The list is named History again.*
+
+### 12.5 Testing the Fix: The Answer Arrives
+
+| Case | Before the fix | Expected after the fix |
+|---|---|---|
+| The answer of 13:30 | Waits in the queue on the PC | Saved in History at the next start |
+| Event Viewer | Warning 2002 | Information 1005, Answer saved in History |
+| Min vecka | Klar: 7, no row for 13:30 | Klar: 8, the row for 13:30 at the top |
+| The older answers (12:30, 13:00) | In History | Unchanged |
+
+Elin added one more reminder at 14:00 in the app, and the task was started with **Run** at 13:39. As described in Section 8, the script first sends any answers that are still waiting, and then waits for the next reminder. Event Viewer shows this right after the start (Figure 66):
+
+1. **1005, Answer saved in History: Handledscirklar** at 13:39:46, one second after the sign-in (1000) and before the next reminder. This is the waiting answer of 13:30.
+2. The warning **2002** from 13:33:45 is still in the log below it, so the whole case can be followed from top to bottom.
+3. The text of event 1005.
+
+![The waiting answer is saved after the fix](Screenshots/eventviewer-1005-after-fix.png)
+
+*Figure 66. The answer from the queue is saved as soon as the script starts.*
+
+The folder queue on the PC is now empty. Elin opened **Min vecka** again (Figure 67):
+
+1. **Klar: 8**.
+2. **lör 28 nov 13:30, Handledscirklar, Klar** is the newest row. The answers of 13:00 and 12:30 are unchanged below it.
+
+![Min vecka with the answer of 13:30](Screenshots/powerapps-myweek-1330-back.png)
+
+*Figure 67. The answer of 13:30 is in Elin's week.*
+
+The answer was saved, nothing was lost, and Elin's week is right again. The expected results were reached.
+
+A renamed list stopped all answers from being saved, while the app and Task Scheduler showed no problem at all. Event Viewer was the only place that showed the cause, and the fix was one field on the site. The answer that waited on the PC arrived by itself, so Elin did not lose a single break.
