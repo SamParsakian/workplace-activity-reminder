@@ -1710,3 +1710,146 @@ The folder queue on the PC is now empty. Elin opened **Min vecka** again (Figure
 The answer was saved, nothing was lost, and Elin's week is right again. The expected results were reached.
 
 A renamed list stopped all answers from being saved, while the app and Task Scheduler showed no problem at all. Event Viewer was the only place that showed the cause, and the fix was one field on the site. The answer that waited on the PC arrived by itself, so Elin did not lose a single break.
+
+## 13. One Script: IT Sets Up a PC in One Step
+
+Sections 10 and 11 set up the reminder on Elin's PC by hand. The hospital has many shared PCs, and each one needs the same setup.
+
+### 13.1 The Question: How Does the Reminder Reach Every PC?
+
+On Elin's PC, IT did four things by hand, as an admin:
+
+1. Installed the module Microsoft.Graph.Authentication (Section 8).
+2. Copied the three files to `C:\Program Files\ActivityReminder` (Section 10).
+3. Made the task ActivityReminder, with settings on four tabs (Section 10.1).
+4. Registered the source ActivityReminder in the Windows log (Section 11).
+
+For the support team, this means:
+
+- **The same clicks on every PC:** each step is repeated on each PC.
+- **Easy to miss a setting:** one forgotten checkbox, for example the one for battery, and the reminder never starts on that laptop. Nothing tells IT about it.
+- **The module was only for one person:** on Elin's PC, the module had been installed in the personal folder of the person who installed it (`Documents\WindowsPowerShell\Modules`). Another person who signs in to the same PC could not load it, so the script could not sign them in.
+
+### 13.2 The Fix: One Install Script
+
+*Solution: one PowerShell script that does all four things.* The script `Install-ActivityReminder.ps1` lies next to the three reminder files. IT opens PowerShell with **Run as administrator** and runs it once per PC. The script does the same four steps as by hand, and one more:
+
+1. Installs the module for **all users**, in `C:\Program Files\WindowsPowerShell\Modules`, where every person on the PC can load it.
+2. Copies the three files to `C:\Program Files\ActivityReminder`.
+3. Registers the source ActivityReminder, if it is not there yet.
+4. Makes the task ActivityReminder with the settings from Section 10.1: at sign-in, for the group Users, `conhost.exe --headless`, also on battery, never two at once.
+5. Writes one event, **1020**, to the Windows log: "ActivityReminder 1.0 installed in C:\Program Files\ActivityReminder." IT can then see in Event Viewer when and which version was installed on the PC.
+
+The same script has two more uses:
+
+- **Update:** running it again copies the new files over the old ones and makes the task again. So a new version of the reminder reaches a PC in one step.
+- **Remove:** with `-Uninstall`, it removes the task, the folder in Program Files and the event source. The answers in SharePoint and each person's own folder on the PC stay.
+
+```powershell
+.\Install-ActivityReminder.ps1              # install, or update to this version
+.\Install-ActivityReminder.ps1 -Uninstall   # remove the reminder from the PC
+```
+
+The script only works in a PowerShell window opened as administrator. Otherwise, it says so and changes nothing. The install alone shows nobody anything: each person still turns the reminder on in the app (Section 6).
+
+### 13.3 The First Run: "Installed", but the Module Is Missing
+
+Elin's PC was the first one. So that it starts from the same state as a new PC, the setup made by hand was first removed with `-Uninstall`, and then the script was run to install everything again (Figure 68):
+
+1. The task, the folder and the event source were removed.
+2. A yellow **WARNING**: "The version '2.41.2' of module 'Microsoft.Graph.Authentication' is currently in use. Retry the operation after closing the applications."
+3. Right after the warning, the script still wrote **Module Microsoft.Graph.Authentication: installed.**
+
+![The first run: a warning, but the script says installed](Screenshots/powershell-install-module-in-use.png)
+
+*Figure 68. The module was not installed, but the script went on as if it was.*
+
+All the other steps worked: the files, the event source, the task and event 1020 were there. But the folder `C:\Program Files\WindowsPowerShell\Modules\Microsoft.Graph.Authentication` did not exist. The module was still only in the personal folder, so the main goal of the script was not reached, and the script did not tell.
+
+**Why the script did not notice.** `Install-Module` treated "in use" as a warning, not as an error. The script only stops on errors, so it went on to the next line.
+
+**Who was using the module.** A PowerShell process with the reminder script was still running on the PC. It had started at 12:38:18, at the run with **Run** in Section 10.3 ([Figure 55](Screenshots/taskscheduler-history-hidden-run.png)). At 12:47 the task was stopped with **End**, and Task Scheduler wrote "stopped instance ... as request by user". But **End** only closes the program that the task started, which is `conhost.exe`. The PowerShell process inside it kept running in the background, without any window, and kept the module open. `-Uninstall` stopped the task in the same way, so the process was still there at 14:00.
+
+For the support team, this means:
+
+- **A false "installed":** the script says that everything worked while one part is missing.
+- **Stopping the task is not enough:** a reminder can keep running after **End**, until the person signs out.
+
+### 13.4 The Second Fix: Stop Every Running Reminder, Then Check
+
+**Problem 1: an old reminder keeps the module open.** *Solution: the script stops every running reminder first.* A new small function looks for each PowerShell process that runs `Start-ActivityReminder.ps1`, for every person on the PC, and ends it. It runs before the module is installed, and also at `-Uninstall`:
+
+```powershell
+function Stop-Reminder {
+    # Stopping the task ends only conhost.exe. The PowerShell window inside it can keep running,
+    # so every running copy of the reminder, for every person on the PC, is ended here.
+    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $taskName
+    }
+    $running = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.CommandLine -like '*Start-ActivityReminder.ps1*' }
+    foreach ($process in $running) {
+        Stop-Process -Id $process.ProcessId -Force
+    }
+    if ($running) { Write-Step "Running reminders stopped: $(@($running).Count)." }
+}
+```
+
+- `Get-CimInstance Win32_Process`: lists the programs running on the PC, with the full command that started each one.
+- `CommandLine -like '*Start-ActivityReminder.ps1*'`: keeps only the PowerShell processes of the reminder, not other PowerShell windows.
+- `Stop-Process`: ends the process. The reminder starts again at the next sign-in.
+
+**Problem 2: the script believes a warning.** *Solution: the script checks the result itself.* After `Install-Module`, the script looks for the module folder in Program Files. If it is not there, the script stops with a clear message, before anything else is changed:
+
+```powershell
+Install-Module -Name Microsoft.Graph.Authentication -Scope AllUsers -Force
+# Install-Module can end with only a warning, so the folder is checked before going on.
+if (-not (Test-Path $moduleFolder)) {
+    Write-Step 'Module Microsoft.Graph.Authentication could not be installed. Nothing else was changed.'
+    exit 1
+}
+```
+
+### 13.5 Testing the Fix: The Module Is Installed for Everybody
+
+| Case | Before the fix | Expected after the fix |
+|---|---|---|
+| The reminder from 12:38 | Still running, keeps the module open | Stopped by the script |
+| The module | Only in the personal folder | In Program Files, for all users |
+| The script's message | "installed", although it was not | "installed" only when it is |
+| Files, event source, task, event 1020 | Done | The same |
+
+The script was run once more in the same window (Figure 69):
+
+1. **Running reminders stopped: 1.** This is the process from 12:38.
+2. **Module Microsoft.Graph.Authentication: installed.**, this time without a warning. The folder is now in `C:\Program Files\WindowsPowerShell\Modules`.
+3. **ActivityReminder 1.0 is installed. It starts at the next sign-in.**
+
+![The second run: the old reminder is stopped and the module is installed](Screenshots/powershell-install-ok.png)
+
+*Figure 69. The script stops the old reminder first, and the module is installed for all users.*
+
+The event source was already there from the first run, so it was left as it was.
+
+**The install in Event Viewer.** With the same filter as in Section 11.3, the newest event is the one from the install (Figure 70):
+
+1. **1020** at 14:03:22, from the second run. The 1020 from the first run (14:00:23) is below it.
+2. Its text: **ActivityReminder 1.0 installed in C:\Program Files\ActivityReminder.**
+
+![Event 1020 in Event Viewer](Screenshots/eventviewer-1020-installed.png)
+
+*Figure 70. Event Viewer shows when and which version was installed on the PC.*
+
+**The task made by the script.** In Task Scheduler, the task looks the same as the one made by hand in Section 10.1 (Figure 71):
+
+1. **ActivityReminder**, **Ready**, **At log on of any user**. It has not run yet: it waits for the next sign-in.
+2. The tab **Actions**.
+3. The action, the same as in [Figure 51](Screenshots/taskscheduler-action-conhost.png): `conhost.exe --headless powershell.exe ... -File "C:\Program Files\ActivityReminder\Start-ActivityReminder.ps1"`.
+
+![The task after the install](Screenshots/taskscheduler-after-install.png)
+
+*Figure 71. The script made the same task as the one made by hand.*
+
+The files in Program Files are the same as the ones next to the script, and no reminder is left running. The expected results were reached.
+
+IT now sets up a PC with one script instead of four steps by hand, and the same script updates or removes the reminder. Every person who signs in to the PC can use the reminder, and the script now tells the truth when a step does not work.
