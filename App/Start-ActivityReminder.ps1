@@ -35,8 +35,18 @@ $gifFolder   = Join-Path $dataFolder 'gifs'
 $queueFolder = Join-Path $dataFolder 'queue'
 New-Item -ItemType Directory -Force -Path $gifFolder, $queueFolder | Out-Null
 
-function Write-ReminderLog($message) {
+function Write-ReminderLog($message, $eventId, $level = 'Information') {
+    # Writes one line to the screen and the same text as an event in the Windows Application log,
+    # where IT can read it in Event Viewer (source ActivityReminder).
+    # Event IDs: 1000-1099 normal steps, 2000-2099 warnings, 3000-3099 errors.
     Write-Host "$(Get-Date -Format 'HH:mm:ss')  $message"
+    try {
+        Write-EventLog -LogName Application -Source 'ActivityReminder' -EventId $eventId -EntryType $level `
+            -Message $message -ErrorAction Stop
+    }
+    catch {
+        # The source is registered once per PC by IT. Without it, the reminder still works.
+    }
 }
 
 # --- Sign in to SharePoint as the person ---------------------------------------
@@ -48,11 +58,11 @@ try {
         -Scopes 'User.Read', 'Sites.Selected' -NoWelcome -WarningAction SilentlyContinue -ErrorAction Stop
 }
 catch {
-    Write-ReminderLog "Sign-in needed: $($_.Exception.Message)"
+    Write-ReminderLog "Sign-in needed: $($_.Exception.Message)" 3001 Error
     exit 1
 }
 $me = (Get-MgContext).Account
-Write-ReminderLog "Signed in as $me"
+Write-ReminderLog "Signed in as $me" 1000
 
 # The site Friskvård, found from its web address.
 # Right after the Windows sign-in, the network is often not ready yet. So the script tries again
@@ -66,10 +76,10 @@ while (-not $site) {
     catch {
         $tries++
         if ($tries -ge 20) {
-            Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+            Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)" 3002 Error
             exit 1
         }
-        if ($tries -eq 1) { Write-ReminderLog 'SharePoint not reachable yet. Trying again every 30 seconds.' }
+        if ($tries -eq 1) { Write-ReminderLog 'SharePoint not reachable yet. Trying again every 30 seconds.' 2001 Warning }
         Start-Sleep -Seconds 30
     }
 }
@@ -104,10 +114,10 @@ function Send-Queue {
             Invoke-MgGraphRequest -Method POST -Uri "$siteApi/lists/History/items" `
                 -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -ErrorAction Stop | Out-Null
             Remove-Item -Path $file.FullName
-            Write-ReminderLog "Answer saved in History: $($answer.Movement), $($answer.Answer)"
+            Write-ReminderLog "Answer saved in History: $($answer.Movement)" 1005    # not the answer itself: the log can be read by everyone on the PC
         }
         catch {
-            Write-ReminderLog "SharePoint not reachable, the answer waits in the queue: $($_.Exception.Message)"
+            Write-ReminderLog "SharePoint not reachable, the answer waits in the queue: $($_.Exception.Message)" 2002 Warning
             return
         }
     }
@@ -133,11 +143,11 @@ try {
     $mine = Get-ListRows 'Settings' | Where-Object { $_.Title -eq $me } | Select-Object -First 1
 }
 catch {
-    Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+    Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)" 3002 Error
     exit 1
 }
 if (-not $mine -or -not $mine.Active) {
-    Write-ReminderLog 'The reminder is not turned on in the app. Nothing to do.'
+    Write-ReminderLog 'The reminder is not turned on in the app. Nothing to do.' 1010
     Send-Queue
     exit 0
 }
@@ -145,7 +155,7 @@ if (-not $mine -or -not $mine.Active) {
 $swedishDays = 'Sön', 'Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör'   # Sunday first, like .NET
 $today = $swedishDays[[int](Get-Date).DayOfWeek]
 if (-not $Now -and $today -notin $mine.Days) {
-    Write-ReminderLog "No reminders on $today."
+    Write-ReminderLog "No reminders on $today." 1011
     Send-Queue
     exit 0
 }
@@ -154,11 +164,11 @@ if (-not $Now -and $today -notin $mine.Days) {
 $chosenIds = @($mine.Movements | ForEach-Object { $_.LookupId })
 $movements = @(Get-ListRows 'Movements' | Where-Object { [int] $_.id -in $chosenIds })
 if ($movements.Count -eq 0) {
-    Write-ReminderLog 'No movements are chosen in the app. Nothing to do.'
+    Write-ReminderLog 'No movements are chosen in the app. Nothing to do.' 1012
     Send-Queue
     exit 0
 }
-Write-ReminderLog "Movements: $($movements.Title -join ', ')"
+Write-ReminderLog "Movements: $($movements.Title -join ', ')" 1001
 
 function Get-GifPath($movement) {
     # Downloads the animation from the library Movement GIFs once, and keeps it on the PC.
@@ -179,7 +189,7 @@ if ($Now) {
 }
 else {
     $times = @($mine.Times | Sort-Object | ForEach-Object { [datetime]::ParseExact($_, 'HH:mm', $null) })
-    Write-ReminderLog "Times today: $(($mine.Times | Sort-Object) -join ', ')"
+    Write-ReminderLog "Times today: $(($mine.Times | Sort-Object) -join ', ')" 1002
 }
 
 $number = 0
@@ -194,13 +204,13 @@ foreach ($time in $times) {
     $movement = $movements[$number % $movements.Count]
     $number++
     $gifPath = Get-GifPath $movement
-    Write-ReminderLog "Reminder: $($movement.Title)"
+    Write-ReminderLog "Reminder: $($movement.Title)" 1003
 
     do {
         $result = & "$PSScriptRoot\Show-ActivityReminder.ps1" -Movement $movement.Title `
             -Instructions $movement.Instructions -GifPath $gifPath
         if ($result.Answer -eq 'Senare') {
-            Write-ReminderLog 'Senare: the reminder comes back in 10 minutes.'
+            Write-ReminderLog 'Senare: the reminder comes back in 10 minutes.' 1004
             Start-Sleep -Seconds 600
         }
     } while ($result.Answer -eq 'Senare')
@@ -208,4 +218,4 @@ foreach ($time in $times) {
     Save-Answer $movement.Title $time $result
 }
 
-Write-ReminderLog 'No more reminders today.'
+Write-ReminderLog 'No more reminders today.' 1013
