@@ -1313,3 +1313,146 @@ The same screen was opened by the developer of the app, with an account that is 
 Elin sees exactly her own answers, with the right counts, and a site owner does not see Elin's answers in the app. The screen works as expected.
 
 The app now has two screens: one where Elin chooses her breaks, and one where she sees what she did with them. Her answers go from the pop-up to History and back to her in the app, and each person sees only their own week.
+
+## 10. Task Scheduler: The Reminder Starts by Itself
+
+At the end of Section 8, the script was still started by hand. In daily use, nobody will do that: Elin signs in to a PC at the start of her shift, and from then on the reminders must simply come. This section shows how Windows starts the script by itself for each person who signs in.
+
+**Why Task Scheduler.** Task Scheduler is the part of Windows that starts programs at a set moment, for example at a certain time or when someone signs in. It is on every Windows PC, so nothing extra must be installed. IT can also see in it when a task ran and how it ended, which is useful when a person says that the reminder did not come.
+
+**One task for the whole PC.** The hospital PCs are shared: on one shift Elin signs in, on the next one a colleague. So the task is not made for one person, but for every person who signs in. Each person then gets their own run of the script, with their own sign-in and their own settings from the app. A person who has not turned the reminder on in the app gets nothing: the script sees this and ends at once (Section 8.4).
+
+| Part | Set by | Where |
+|---|---|---|
+| The script files | IT, with admin rights on the PC | `C:\Program Files\ActivityReminder` |
+| The task ActivityReminder | IT, with admin rights on the PC | Task Scheduler Library |
+| Turning the reminder on or off | Each person | The app (Section 6) |
+
+**Where the script lives.** The three files from Sections 7 and 8 (`Start-ActivityReminder.ps1`, `Show-ActivityReminder.ps1` and the settings file) are copied to `C:\Program Files\ActivityReminder`. Program Files is the normal place for programs on a PC. Every person can run what is there, but only an admin can change it, so nobody can change the script by mistake.
+
+### 10.1 The Task: At Sign-in, for Every Person
+
+The task is made in Task Scheduler with **Create Task** and named **ActivityReminder**, with the description "Starts the movement break reminder for the person who signs in."
+
+**Who it runs for.** On the tab General, the task is set to run as the group **Users** (Figure 49):
+
+1. The group **Users** of the PC. Every person who signs in to the PC is a member of it.
+
+![The task runs for the group Users](Screenshots/taskscheduler-group-users.png)
+
+*Figure 49. The group Users is chosen, so the task works for every person on the PC.*
+
+The option **Run only when user is logged on** stays on. The script then runs in the person's own session, on their screen, and the pop-up can appear. A task that runs without anyone signed in could not show a window to anybody.
+
+**When it starts.** On the tab Triggers, a new trigger is added (Figure 50):
+
+1. **At log on**: the task starts when someone signs in to Windows.
+2. **Any user**: for every person, not only for one.
+3. **Enabled**.
+
+![The trigger At log on, for any user](Screenshots/taskscheduler-trigger-at-log-on.png)
+
+*Figure 50. The task starts each time any person signs in.*
+
+**What it starts.** On the tab Actions, the task starts PowerShell with the script (Figure 51):
+
+1. Program/script: **conhost.exe**.
+2. The arguments, here shown in full:
+
+   ```
+   --headless powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "C:\Program Files\ActivityReminder\Start-ActivityReminder.ps1"
+   ```
+
+3. The action in the list of the task.
+
+![The action starts PowerShell without a window](Screenshots/taskscheduler-action-conhost.png)
+
+*Figure 51. The action starts the script with PowerShell, without a window.*
+
+- `conhost.exe --headless`: starts PowerShell without any window. Why this is needed is shown in Section 10.2.
+- `-NoProfile`: PowerShell skips the person's own start settings, so the script runs the same way for everybody.
+- `-ExecutionPolicy RemoteSigned`: scripts on the PC itself may run, but scripts that come from the internet must be signed.
+- `-File`: the script to run.
+
+**On battery, too.** On the tab Conditions, two settings are turned off (Figure 52):
+
+1. **Start the task only if the computer is on AC power** is off. Some hospital PCs are laptops on trolleys. With this setting on, the reminder would never start on battery.
+2. **Stop if the computer switches to battery power** is off too, so the reminder does not stop when the laptop is unplugged during the day.
+3. **Start only if the following network connection is available** stays off. Right after the sign-in, the network is often not ready yet. With this setting on, Task Scheduler would skip the task completely. Instead, the script itself waits for the network (see below).
+
+![The conditions of the task](Screenshots/taskscheduler-conditions.png)
+
+*Figure 52. The task also starts on battery and without waiting for the network.*
+
+On the tab Settings, the defaults stay. One of them matters: **If the task is already running: Do not start a new instance**, so a person never gets two scripts and every reminder twice.
+
+**The script waits for the network.** In Section 8.6, the script stopped at once when SharePoint could not be reached ([Figure 40](Screenshots/powershell-offline-start.png)). At the start of a shift this would happen too often, because the Wi-Fi connects a few seconds after the sign-in. So this part of the script was changed: it now tries again every 30 seconds, for at most 10 minutes, before it writes the line from Figure 40 and stops.
+
+```powershell
+# The site Friskvård, found from its web address.
+# Right after the Windows sign-in, the network is often not ready yet. So the script tries again
+# every 30 seconds, for at most 10 minutes, before it gives up.
+$siteUri = [uri] $config.SiteUrl
+$tries = 0
+while (-not $site) {
+    try {
+        $site = Invoke-MgGraphRequest -Method GET -Uri "v1.0/sites/$($siteUri.Host):$($siteUri.AbsolutePath)" -ErrorAction Stop
+    }
+    catch {
+        $tries++
+        if ($tries -ge 20) {
+            Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+            exit 1
+        }
+        if ($tries -eq 1) { Write-ReminderLog 'SharePoint not reachable yet. Trying again every 30 seconds.' }
+        Start-Sleep -Seconds 30
+    }
+}
+```
+
+- `while (-not $site)`: repeat as long as the site is not found.
+- `$tries++`: count the tries. After 20 tries (20 times 30 seconds is 10 minutes), the script gives up.
+- `Start-Sleep -Seconds 30`: wait 30 seconds before the next try.
+
+### 10.2 The First Run: The Reminder Comes, but a Window Stays Open
+
+To try the task without signing out, it is started with **Run** (right-click on the task). Run starts exactly the same action as the sign-in. Elin's settings in the app had Saturday and 12:30.
+
+In the first version, the action started PowerShell directly, with the option `-WindowStyle Hidden`, which should hide its window. The reminder came at 12:30, but a black PowerShell window was open on the screen the whole time (Figure 53):
+
+1. The PowerShell window, open since the task started at 12:07.
+2. The pop-up at 12:30, with the movement Handledscirklar.
+
+![The pop-up came, but a PowerShell window stayed open](Screenshots/powershell-popup-window-visible.png)
+
+*Figure 53. The reminder works, but a PowerShell window is open all day.*
+
+Elin clicked **Klar**, and the window showed that the whole chain worked (Figure 54):
+
+1. **Reminder: Handledscirklar** at 12:30:02, and **Answer saved in History** at 12:33:59.
+
+![The answer is saved in History](Screenshots/powershell-task-answer-saved.png)
+
+*Figure 54. The task started the script, which showed the reminder and saved the answer.*
+
+**Why the window is a problem.** A window that is open all day takes space on a small screen, and it looks like a program that is waiting for something. Worse: if Elin closes it, the script stops, and she gets no more reminders that day.
+
+**Why the window was not hidden.** In Windows 11, a program such as PowerShell no longer opens in the old console window, but in the new **Windows Terminal**. Windows Terminal does not follow `-WindowStyle Hidden`, so the window stays.
+
+*Solution: start PowerShell through the old console host without a window.* `conhost.exe` is the old console window of Windows, which is still part of Windows 11. With `--headless`, it runs PowerShell without showing any window at all. The action was changed to the version in [Figure 51](Screenshots/taskscheduler-action-conhost.png).
+
+### 10.3 Testing the Fix: No Window, the Task Keeps Running
+
+The task was started again with **Run**. This time, no window appeared at all. Task Scheduler shows that the task runs (Figure 55):
+
+1. **ActivityReminder** is **Running**, started at 12:38:18. The script waits in the background for Elin's next reminder.
+2. The tab **History**, which lists everything Task Scheduler did with the task. It was turned on with **Enable All Tasks History** in the right pane.
+3. The events of this start, read from the bottom up: the task process was created (129), the task started (100), the action started (200), and the task was started by a user with Run (110).
+
+![The task runs without a window](Screenshots/taskscheduler-history-hidden-run.png)
+
+*Figure 55. The task runs in the background, and the History shows each step of its start.*
+
+The reminder now starts by itself, runs without any window, and works on battery. The expected result was reached.
+
+Elin no longer has to do anything on the PC: she signs in, and her reminders come at the times she chose in the app. The same task serves every person who signs in to the PC, each with their own settings and their own answers.

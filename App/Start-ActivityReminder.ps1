@@ -55,13 +55,23 @@ $me = (Get-MgContext).Account
 Write-ReminderLog "Signed in as $me"
 
 # The site Friskvård, found from its web address.
+# Right after the Windows sign-in, the network is often not ready yet. So the script tries again
+# every 30 seconds, for at most 10 minutes, before it gives up.
 $siteUri = [uri] $config.SiteUrl
-try {
-    $site = Invoke-MgGraphRequest -Method GET -Uri "v1.0/sites/$($siteUri.Host):$($siteUri.AbsolutePath)" -ErrorAction Stop
-}
-catch {
-    Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
-    exit 1
+$tries = 0
+while (-not $site) {
+    try {
+        $site = Invoke-MgGraphRequest -Method GET -Uri "v1.0/sites/$($siteUri.Host):$($siteUri.AbsolutePath)" -ErrorAction Stop
+    }
+    catch {
+        $tries++
+        if ($tries -ge 20) {
+            Write-ReminderLog "SharePoint not reachable, no reminders can be read: $($_.Exception.Message)"
+            exit 1
+        }
+        if ($tries -eq 1) { Write-ReminderLog 'SharePoint not reachable yet. Trying again every 30 seconds.' }
+        Start-Sleep -Seconds 30
+    }
 }
 $siteApi = "v1.0/sites/$($site.id)"
 
@@ -169,7 +179,7 @@ if ($Now) {
 }
 else {
     $times = @($mine.Times | Sort-Object | ForEach-Object { [datetime]::ParseExact($_, 'HH:mm', $null) })
-    Write-ReminderLog "Times today: $($mine.Times -join ', ')"
+    Write-ReminderLog "Times today: $(($mine.Times | Sort-Object) -join ', ')"
 }
 
 $number = 0
