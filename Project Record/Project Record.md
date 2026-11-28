@@ -1207,3 +1207,109 @@ Both answers are now in the list History (Figure 43):
 The answer that was given without the network reached SharePoint with its correct times, as soon as the network was back. No answer was lost.
 
 The reminder now works end to end for Elin. The script signs in as her with an app registration that only opens the Friskvård site and only works for the staff group, shows her own movements, and saves every answer in her own rows in History, even when the network is gone for a while. The script was started by hand with `-Now` in this section, while in daily use it must start by itself when Elin signs in to Windows.
+
+## 9. My Week: Elin Sees Her Own Answers
+
+At the end of Section 8, every answer Elin gives in the pop-up is saved in the list History. But Elin never opens SharePoint lists in her work day. The place she knows is the app, so the app gets a second screen, **Min vecka** (my week). It shows her own answers since Monday: how many breaks she did, how many she skipped, and one row for each answer.
+
+### 9.1 A Second Screen That Reads History
+
+**The app needs the list History.** It is added in the same way as Movements and Settings in Section 6.1 ([Figures 19](Screenshots/powerapps-choose-lists.png) and [20](Screenshots/powerapps-data-two-lists.png)). The Data pane now shows three lists. Like the other two, History is read with the SharePoint connection of the person who uses the app.
+
+**A new screen, MyWeekScreen.** It is added with **New screen** > **Blank**. Like the settings screen, it gets an OnVisible formula, which runs each time the screen opens (Figure 44):
+
+1. **MyWeekScreen** in the Tree view.
+2. The property **OnVisible**.
+3. The formula, in two parts:
+
+```
+Set(varWeekStart, DateAdd(Today(), 1 - Weekday(Today(), StartOfWeek.Monday), TimeUnit.Days));
+ClearCollect(colWeek, Filter(History, 'Created By'.Email = User().Email, ReminderTime >= varWeekStart))
+```
+
+![The OnVisible formula of MyWeekScreen](Screenshots/powerapps-myweek-onvisible.png)
+
+*Figure 44. The formula that runs when the screen opens.*
+
+- **The first part finds Monday.** `Weekday(Today(), StartOfWeek.Monday)` gives the number of the day in the week, 1 for Monday and 6 for Saturday. `DateAdd` goes back that many days minus one. On Saturday 28 November, it goes back 5 days, to Monday 23 November. The date is kept in the variable `varWeekStart`.
+- **The second part reads the week's answers.** `Filter` takes the rows of History that were created by the person who uses the app (`'Created By'.Email = User().Email`) and that belong to this week (`ReminderTime >= varWeekStart`). The rows are kept in the collection `colWeek`.
+
+**Why the filter asks for the person's own rows.** Section 5 already makes sure that SharePoint gives each person only their own rows. This is not true for the site owners: the developer of the app and Karin may see all rows. Without the check on Created By, their own "Min vecka" would show the answers of the whole hospital.
+
+**Why the filter is done by SharePoint, not by the app.** A filter can work in two ways. Either the app sends the question to SharePoint, and SharePoint sends back only the matching rows. Or the app fetches the rows and checks them itself. In the second way, the app fetches at most 500 rows (2000 at most, if the setting is raised), so all answers after that would simply be missing, without any error. Sending the question to SharePoint is called **delegation**. Power Apps marks a formula that cannot be delegated with a yellow warning triangle.
+
+Both checks in this filter, "is equal to" on the e-mail and "is later than" on a date, can be delegated, so there is no warning, and the filter works the same with ten answers or a hundred thousand. Counting is different: `CountIf` directly on the list History cannot be delegated. This is why the screen first puts the week's answers into the small collection `colWeek`, and then counts inside the collection. One person has at most a few dozen answers in a week, far below the limit.
+
+### 9.2 The Controls of the Screen
+
+The screen has seven controls (Figure 45):
+
+1. The controls in the Tree view, under MyWeekScreen.
+2. The screen in Power Apps Studio. The date after "från måndag" is still empty, because OnVisible runs only when the screen is opened, not while it is built.
+
+![The controls of MyWeekScreen in Power Apps Studio](Screenshots/powerapps-myweek-controls.png)
+
+*Figure 45. The new screen and its controls.*
+
+- **lblTitle** is the heading "Min vecka".
+- **lblWeekInfo** shows the week number and the Monday, for example "Vecka 48, från måndag 23 november". `ISOWeekNum` gives the week number that is used in Sweden, and `"sv-SE"` writes the month in Swedish.
+- **lblDone** and **lblSkipped** count the answers in `colWeek` with `CountIf`: green for Klar, grey for Hoppade över.
+- **galWeek** is a gallery with one row for each answer, the newest first (`Sort ... SortOrder.Descending`). Each row shows the planned time of the reminder, the movement and the answer. Klar is written in green.
+- **lblEmpty** says "Inga svar den här veckan ännu." (no answers this week yet). It is only visible when `colWeek` is empty (`IsEmpty`).
+- **btnBack** "Tillbaka" (back) opens the settings screen again (`Navigate`).
+
+On the settings screen, a new button **btnMyWeek** "Min vecka" opens the new screen. Both new buttons are white with a blue frame, so that the blue button Spara stays the main button.
+
+All properties that were set, as text:
+
+| Control | Property | Formula |
+|---|---|---|
+| MyWeekScreen | OnVisible | the formula in Section 9.1 |
+| lblWeekInfo | Text | `"Vecka " & ISOWeekNum(Today()) & ", från måndag " & Text(varWeekStart, "d mmmm", "sv-SE")` |
+| lblDone | Text | `"Klar: " & CountIf(colWeek, Answer.Value = "Klar")` |
+| lblSkipped | Text | `"Hoppade över: " & CountIf(colWeek, Answer.Value = "Hoppade över")` |
+| galWeek | Items | `Sort(colWeek, ReminderTime, SortOrder.Descending)` |
+| lblWhen (in galWeek) | Text | `Text(ThisItem.ReminderTime, "ddd d mmm HH:mm", "sv-SE")` |
+| lblMovement (in galWeek) | Text | `ThisItem.Movement` |
+| lblAnswer (in galWeek) | Text | `ThisItem.Answer.Value` |
+| lblAnswer (in galWeek) | Color | `If(ThisItem.Answer.Value = "Klar", RGBA(16, 124, 65, 1), RGBA(96, 94, 92, 1))` |
+| lblEmpty | Visible | `IsEmpty(colWeek)` |
+| btnBack | OnSelect | `Navigate(SettingsScreen, ScreenTransition.None)` |
+| btnMyWeek (on SettingsScreen) | OnSelect | `Navigate(MyWeekScreen, ScreenTransition.None)` |
+
+`Answer.Value` is needed because Answer is a choice column: the choice itself is a small record, and `.Value` is its text.
+
+### 9.3 Elin Opens Her Week
+
+After the app was published again, Elin opened it in her browser, as in Section 6.6. The settings screen now has the new button (Figure 46):
+
+1. **Min vecka**, next to Spara.
+2. Elin's account, Elin Nyström.
+
+![Elin's settings screen with the new button Min vecka](Screenshots/powerapps-settings-min-vecka-elin.png)
+
+*Figure 46. The button Min vecka on Elin's settings screen.*
+
+Elin clicked **Min vecka** (Figure 47):
+
+1. **Vecka 48, från måndag 23 november**: the week starts on Monday.
+2. **Klar: 5** and **Hoppade över: 3**.
+3. Her eight answers from Tuesday 24 November, the newest at the top. These are the same eight rows as in the list History in Section 8 ([Figure 43](Screenshots/sharepoint-history-queued-answer.png)), also the answer that first waited in the queue (10:30, Klar).
+4. **Tillbaka** goes back to the settings.
+
+![Elin's week with five done and three skipped breaks](Screenshots/powerapps-myweek-elin.png)
+
+*Figure 47. Elin sees her own week: five breaks done, three skipped.*
+
+The same screen was opened by the developer of the app, with an account that is a site owner and may see all rows in History (Figure 48):
+
+1. **Klar: 0** and **Hoppade över: 0**.
+2. **Inga svar den här veckan ännu.**
+
+![The developer's week is empty](Screenshots/powerapps-myweek-developer-empty.png)
+
+*Figure 48. The developer has no answers of their own, so the week is empty, even though they may see Elin's rows in the list.*
+
+Elin sees exactly her own answers, with the right counts, and a site owner does not see Elin's answers in the app. The screen works as expected.
+
+The app now has two screens: one where Elin chooses her breaks, and one where she sees what she did with them. Her answers go from the pop-up to History and back to her in the app, and each person sees only their own week.
