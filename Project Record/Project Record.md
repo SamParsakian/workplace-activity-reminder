@@ -1871,7 +1871,53 @@ For Karin, this means:
 
 The goal is a short list with one row per department and week: how many breaks were done, how many were skipped, and how many people answered. A flow in Power Automate fills it by itself every Monday morning, so the numbers are ready when Karin starts her week.
 
-### 14.2 The Setup: A Service Account and the List "Weekly Summary"
+### 14.2 How the Access Works: One List, Different Views
+
+Before the setup, one question needs a clear answer, because it is easy to get wrong: if each person may only see their own answers, how can a flow count the answers of a whole department?
+
+**There is only one History.** Elin does not have her own SharePoint, and neither does Jonas. All answers from all staff go into the same list, History, on the Friskvård site (Section 4.3). Each row carries the name of the person who created it in the automatic column Created By. One real row from week 48 looks like this:
+
+| Movement | ReminderTime | Answer | Created By |
+|---|---|---|---|
+| Nackrullning | 24 Nov 10:18 | Klar | Elin Nyström |
+
+At the end of week 48, the list held 59 such rows: Elin 12, Linnea 6, Jonas 8, Mikael 9, Sanna 14 and Amira 10.
+
+**The same list looks different to each person.** History has the setting "Read access: only their own" (Section 5.3). So what someone sees depends on who opens the list:
+
+| Who opens History | What they see | Why |
+|---|---|---|
+| **Elin** (staff) | Her own 12 rows | The setting hides the other 47 rows from her |
+| **Jonas** (staff) | His own 8 rows | The same setting. He never sees Elin's rows |
+| **Karin and IT** (site owners) | All 59 rows, with names | Site owners are not limited by the setting |
+| **Friskvård Rapport** (service account) | All 59 rows, with names, read only | It has the permission level Read All Items (Section 14.3) |
+
+The service account is the only one besides the owners that sees all rows. Its permission works like a key that opens every drawer of one cabinet, but only to look: it cannot change or delete a row, and it opens no other list on the site except Weekly Summary.
+
+**The department comes from the person, not from History.** History has no column for the department. For each person, the flow asks Microsoft 365 which department that person belongs to, the same information everyone in the hospital already sees in the Outlook address book. For Elin, the answer is Akutmottagningen.
+
+**Names go in, only counts come out.** The flow uses the names only to find the department, and writes one row per department with counts:
+
+| The flow reads (with names) | | The flow writes (no names) |
+|---|---|---|
+| Elin: 12 answers, 8 Klar | Akutmottagningen | **Akutmottagningen**: Done 11, Skipped 7, 2 people |
+| Linnea: 6 answers, 3 Klar | Akutmottagningen | |
+| Jonas: 8 answers, 6 Klar | Röntgenkliniken | **Röntgenkliniken**: Done 12, Skipped 5, 2 people |
+| Mikael: 9 answers, 6 Klar | Röntgenkliniken | |
+| Sanna: 14 answers, 11 Klar | HR-enheten | **HR-enheten**: Done 20, Skipped 4, 2 people |
+| Amira: 10 answers, 9 Klar | HR-enheten | |
+
+**Who can open the summary.** The list Weekly Summary is Karin's report. Karin and IT can read it, and the service account can add the rows of each week. Elin, Jonas and the rest of the staff have no access to it at all.
+
+Figure 72 shows the whole picture: the one list History on the left, who opens it in the middle, and the summary without names on the right.
+
+![Who sees which answers in History, and what reaches Weekly Summary](Screenshots/sharepoint-who-sees-which-answers.png)
+
+*Figure 72. One list, different views: staff see their own rows, the service account reads all rows, and only counts reach the summary.*
+
+In short, nobody on the staff gets to see more than before. Only the service account reads all answers, it cannot change them, and what it writes holds no names.
+
+### 14.3 The Setup: A Service Account and the List "Weekly Summary"
 
 **A service account, not a person.** A flow runs with the account of its owner. If the flow belonged to Karin or to someone in IT, it would stop when that person changes job, and it would have all the rights of that person. So IT created a separate account only for this flow: **Friskvård Rapport** (`rapport.friskvard@...`), in the department Företagshälsan. It has a Microsoft 365 licence, so it can run flows, but no admin rights. The flow is built and owned by this account.
 
@@ -1895,11 +1941,11 @@ The goal is a short list with one row per department and week: how many breaks w
 
 A connection is the saved sign-in that a flow uses to reach a service. Both connections were created by the service account itself.
 
-### 14.3 The Flow, Part 1: The Week and the Answers
+### 14.4 The Flow, Part 1: The Week and the Answers
 
 The flow is a **scheduled cloud flow** named "Veckosammanställning rörelsepaus" (Swedish for "weekly summary movement break"). It was built in the Power Automate designer, signed in as Friskvård Rapport. Each action got a short English name, because the formulas later refer to the actions by these names.
 
-**The schedule.** The first part of the flow is the trigger, the part that decides when the flow starts. The trigger **Recurrence** is set to every Monday at 06:00, Swedish time. The numbers in Figure 72 match the settings:
+**The schedule.** The first part of the flow is the trigger, the part that decides when the flow starts. The trigger **Recurrence** is set to every Monday at 06:00, Swedish time. The numbers in Figure 73 match the settings:
 
 1. **Interval** 1 and **Frequency** Week: once a week.
 2. **Time zone** (UTC+01:00) ... Stockholm ..., so 06:00 means 06:00 in Sweden, also in summer time.
@@ -1909,16 +1955,16 @@ The flow is a **scheduled cloud flow** named "Veckosammanställning rörelsepaus
 
 ![The trigger: every Monday at 06:00](Screenshots/powerautomate-summary-trigger.png)
 
-*Figure 72. The flow starts every Monday at 06:00, Swedish time.*
+*Figure 73. The flow starts every Monday at 06:00, Swedish time.*
 
-**Finding last week.** On Monday morning, the flow must count the week that just ended. Four **Compose** actions work this out. A Compose action holds one value, often the result of a formula, that later actions can use. Figure 73 shows one of them, **Week start**:
+**Finding last week.** On Monday morning, the flow must count the week that just ended. Four **Compose** actions work this out. A Compose action holds one value, often the result of a formula, that later actions can use. Figure 74 shows one of them, **Week start**:
 
 1. The formula in **Inputs**.
 2. The action **Week start** in the flow, after **Recurrence** and **Today in Sweden**.
 
 ![The Compose action Week start with its formula](Screenshots/powerautomate-summary-week-start.png)
 
-*Figure 73. The action "Week start" finds the Monday of last week.*
+*Figure 74. The action "Week start" finds the Monday of last week.*
 
 The four actions and their formulas:
 
@@ -1946,7 +1992,7 @@ The four actions and their formulas:
   concat(formatDateTime(addDays(outputs('Week_start'), 3), 'yyyy'), '-W', formatNumber(add(div(sub(dayOfYear(addDays(outputs('Week_start'), 3)), 1), 7), 1), '00'))
   ```
 
-**A place to collect the answers.** The action **Initialize variable** creates an empty list called AllAnswers. A variable is a value that the flow can change while it runs. The flow fills it later with one entry per answer (Figure 74):
+**A place to collect the answers.** The action **Initialize variable** creates an empty list called AllAnswers. A variable is a value that the flow can change while it runs. The flow fills it later with one entry per answer (Figure 75):
 
 1. **Name**: AllAnswers.
 2. **Type**: Array, which means a list of values.
@@ -1955,18 +2001,18 @@ The four actions and their formulas:
 
 ![The variable AllAnswers](Screenshots/powerautomate-summary-variable.png)
 
-*Figure 74. The empty list AllAnswers.*
+*Figure 75. The empty list AllAnswers.*
 
-**Try: the steps that may fail.** All the following steps sit inside a **Scope** named **Try**. A scope is a box that groups actions. If anything inside it fails, a second scope, **Catch**, ends the run with a clear message (Section 14.4).
+**Try: the steps that may fail.** All the following steps sit inside a **Scope** named **Try**. A scope is a box that groups actions. If anything inside it fails, a second scope, **Catch**, ends the run with a clear message (Section 14.5).
 
-**The same week never twice.** If the flow is started again for a week that is already saved, the department rows would appear twice and Karin's numbers would double. So the first action in Try, **Saved rows of the week** (SharePoint **Get items**), looks in Weekly Summary for rows of this week. Get items reads the rows of a list, and the **Filter Query** tells SharePoint which rows to send (Figure 75):
+**The same week never twice.** If the flow is started again for a week that is already saved, the department rows would appear twice and Karin's numbers would double. So the first action in Try, **Saved rows of the week** (SharePoint **Get items**), looks in Weekly Summary for rows of this week. Get items reads the rows of a list, and the **Filter Query** tells SharePoint which rows to send (Figure 76):
 
 1. **List Name**: Weekly Summary.
 2. The filter: only rows whose Week (the column Title inside SharePoint) is the week label.
 
 ![Get items on Weekly Summary with a filter on the week](Screenshots/powerautomate-summary-saved-rows.png)
 
-*Figure 75. The flow looks for rows that are already saved for this week.*
+*Figure 76. The flow looks for rows that are already saved for this week.*
 
 ```
 concat('Title eq ''', outputs('Week_label'), '''')
@@ -1974,7 +2020,7 @@ concat('Title eq ''', outputs('Week_label'), '''')
 
 This builds the text `Title eq '2026-W48'`. The two quote signs `''` inside a text stand for one quote sign.
 
-The condition **Week already saved** checks whether any row came back (Figure 76):
+The condition **Week already saved** checks whether any row came back (Figure 77):
 
 1. The condition: `length(body('Saved_rows_of_the_week')?['value'])` is greater than `0`. `length` counts the rows.
 2. If it is true, the action **Terminate** stops the flow.
@@ -1982,9 +2028,9 @@ The condition **Week already saved** checks whether any row came back (Figure 76
 
 ![The condition Week already saved with Terminate](Screenshots/powerautomate-summary-week-already-saved.png)
 
-*Figure 76. If the week is already saved, the flow stops without changing anything.*
+*Figure 77. If the week is already saved, the flow stops without changing anything.*
 
-**The answers of the week.** The action **Answers of the week** (SharePoint **Get items**) reads History, but only the rows of that week (Figure 77):
+**The answers of the week.** The action **Answers of the week** (SharePoint **Get items**) reads History, but only the rows of that week (Figure 78):
 
 1. **Site Address**: the Friskvård site.
 2. **List Name**: History.
@@ -1992,7 +2038,7 @@ The condition **Week already saved** checks whether any row came back (Figure 76
 
 ![Get items on History with a filter on the week](Screenshots/powerautomate-summary-history-filter.png)
 
-*Figure 77. The flow reads only the answers of last week.*
+*Figure 78. The flow reads only the answers of last week.*
 
 ```
 concat('ReminderTime ge ''', convertToUtc(outputs('Week_start'), 'W. Europe Standard Time'), ''' and ReminderTime lt ''', convertToUtc(outputs('Next_Monday'), 'W. Europe Standard Time'), '''')
@@ -2000,7 +2046,7 @@ concat('ReminderTime ge ''', convertToUtc(outputs('Week_start'), 'W. Europe Stan
 
 `ge` means "greater than or equal" and `lt` means "less than". SharePoint saves times in UTC, so both dates are turned from Swedish time into UTC first. Without this, answers from late Sunday evening or early Monday morning would end up in the wrong week.
 
-Get items sends at most 100 rows by default. When more staff use the app, a week can hold many more answers. On the tab **Settings** of the same action (Figure 78):
+Get items sends at most 100 rows by default. When more staff use the app, a week can hold many more answers. On the tab **Settings** of the same action (Figure 79):
 
 1. The tab **Settings**.
 2. **Pagination** On with **Threshold** 5000: the flow keeps asking SharePoint for the next rows, up to 5000.
@@ -2008,9 +2054,9 @@ Get items sends at most 100 rows by default. When more staff use the app, a week
 
 ![Pagination on with a threshold of 5000](Screenshots/powerautomate-summary-pagination.png)
 
-*Figure 78. Pagination makes the flow read all answers of the week, not only the first 100.*
+*Figure 79. Pagination makes the flow read all answers of the week, not only the first 100.*
 
-### 14.4 The Flow, Part 2: From Answers to Departments
+### 14.5 The Flow, Part 2: From Answers to Departments
 
 The rest of the flow turns the list of answers into one row per department. History has no column for the department, because the department belongs to the person, not to the answer. The department is kept on the person's account in Microsoft 365, so the flow looks it up there.
 
@@ -2020,6 +2066,15 @@ The rest of the flow turns the list of answers into one row per department. Hist
 item()?['Author']?['Email']                 (Emails, from body('Answers_of_the_week')?['value'])
 union(body('Emails'), body('Emails'))       (People)
 ```
+
+The run of week 48 (Section 14.6) shows what these two actions produce (Figure 80):
+
+1. **Emails**: one address per answer, so Elin's address appears once for each of her 12 answers.
+2. **People**: each address only once. The six people of the week are left.
+
+![The run: Emails and People](Screenshots/powerautomate-summary-run-people.png)
+
+*Figure 80. From 59 answers to six people.*
 
 **For each person.** An **Apply to each** loop named **For each person** goes through People. A loop repeats the same actions for each value in a list. Under **Settings**, **Concurrency control** is set to 1, so the loop handles one person at a time. Otherwise, two rounds could change the variable AllAnswers at the same moment and one of them would be lost. Inside the loop:
 
@@ -2037,6 +2092,15 @@ union(body('Emails'), body('Emails'))       (People)
    If a person has no department on their account, the answer is counted under "Okänd avdelning" (unknown department) instead of being lost.
 4. **All answers so far** (Compose) adds these answers to the ones collected before: `union(variables('AllAnswers'), body('Answers_with_department'))`. The ID keeps two equal answers apart, so `union` removes none of them.
 5. **Set variable** saves the result in AllAnswers: `outputs('All_answers_so_far')`.
+
+In the same run, the loop shows one round at a time (Figure 81):
+
+1. **Show 1 of 6**: the loop ran six times, once per person. The arrows show the other rounds.
+2. The output of **Answers with department** in the first round: Elin's first answer, now with **Department** "Akutmottagningen" and **Answer** "Klar".
+
+![The run: For each person, the first of six rounds](Screenshots/powerautomate-summary-run-each-person.png)
+
+*Figure 81. Each answer gets the department of the person who gave it.*
 
 The person's name and email address stay inside the flow. Nothing of them is written to the summary.
 
@@ -2058,6 +2122,15 @@ The person's name and email address stay inside the flow. Nothing of them is wri
 
    Skipped is all answers minus the done ones. ActiveUsers counts each person of the department once.
 
+In the run, this loop also shows its rounds (Figure 82):
+
+1. **Show 1 of 3**: one round per department.
+2. The output of **Save the department** in the first round: the new row in Weekly Summary, with **Title** (the column Week) "2026-W48", **Department** "Akutmottagningen" and **Done** 11.
+
+![The run: For each department, the saved row](Screenshots/powerautomate-summary-run-each-department.png)
+
+*Figure 82. One row is saved for each of the three departments.*
+
 **Catch: a clear message when something fails.** The scope **Catch** comes after Try. Under **Settings > Run after**, it runs only when Try **has failed** or **has timed out**, not when Try succeeds. Inside it, the action **Terminate failed** ends the run with the status Failed, the code `SummaryFailed` and the message:
 
 ```
@@ -2066,7 +2139,7 @@ Veckosammanställningen för @{outputs('Week_label')} kunde inte sparas.
 
 ("The weekly summary for 2026-W48 could not be saved.") Without Catch, a failed run would only show the error of the action that failed, and the run history would not tell at once which week is missing.
 
-### 14.5 The Final Result: Week 48 in the List
+### 14.6 The Final Result: Week 48 in the List
 
 After the first full week with six users, the flow was started by hand with **Run** on Sunday 29 November. The road map below shows what was expected:
 
@@ -2078,7 +2151,7 @@ After the first full week with six users, the flow was started by hand with **Ru
 
 The expected numbers come from History, person by person: Elin 12 answers (8 Klar), Linnea 6 (3), Jonas 8 (6), Mikael 9 (6), Sanna 14 (11) and Amira 10 (9).
 
-**The flow and its runs.** The page of the flow shows how it is set up and how it ran (Figure 79):
+**The flow and its runs.** The page of the flow shows how it is set up and how it ran (Figure 83):
 
 1. **Primary owner**: Friskvård Rapport, the service account.
 2. **Status**: On.
@@ -2087,9 +2160,9 @@ The expected numbers come from History, person by person: Elin 12 answers (8 Kla
 
 ![The flow page with the owner and the run history](Screenshots/powerautomate-summary-flow-page.png)
 
-*Figure 79. The flow is owned by the service account and both runs succeeded.*
+*Figure 83. The flow is owned by the service account and both runs succeeded.*
 
-**Inside the run of week 48.** Opening the run at 08:58 shows each action with a green check mark and its values (Figure 80):
+**Inside the run of week 48.** Opening the run at 08:58 shows each action with a green check mark and its values (Figure 84):
 
 1. The run: "Ran at 11/29/2026 8:58:05 AM" and "Your flow ran successfully".
 2. **Week start**: `2026-11-23`, the Monday of week 48.
@@ -2097,9 +2170,9 @@ The expected numbers come from History, person by person: Elin 12 answers (8 Kla
 
 ![The run of week 48: week start and week label](Screenshots/powerautomate-summary-run-week.png)
 
-*Figure 80. The flow found the right week.*
+*Figure 84. The flow found the right week.*
 
-Further down in the same run (Figure 81):
+Further down in the same run (Figure 85):
 
 1. The same run.
 2. **Try** with all its actions green. **Saved rows of the week** found no rows, so the flow went on. **Answers of the week** read the 59 answers, and **People** held the six people.
@@ -2107,9 +2180,9 @@ Further down in the same run (Figure 81):
 
 ![The run of week 48: Try succeeded and Catch was skipped](Screenshots/powerautomate-summary-run-try.png)
 
-*Figure 81. All steps in Try succeeded, so Catch did not run.*
+*Figure 85. All steps in Try succeeded, so Catch did not run.*
 
-**The list.** Weekly Summary now holds three rows, created by Friskvård Rapport (Figure 82):
+**The list.** Weekly Summary now holds three rows, created by Friskvård Rapport (Figure 86):
 
 1. **Week**: 2026-W48 on all three rows.
 2. **Department**: Akutmottagningen, HR-enheten and Röntgenkliniken.
@@ -2118,7 +2191,7 @@ Further down in the same run (Figure 81):
 
 ![Weekly Summary with the three rows of week 48](Screenshots/sharepoint-weekly-summary-week48.png)
 
-*Figure 82. The summary of week 48, one row per department and no names.*
+*Figure 86. The summary of week 48, one row per department and no names.*
 
 All numbers match the road map. The expected results were reached.
 
